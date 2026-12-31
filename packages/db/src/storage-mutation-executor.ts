@@ -1485,6 +1485,19 @@ const removeMutationDirectory = async (
   }
 };
 
+/** Seals a name that is gone, and drops the folders it leaves empty. */
+const sealDeletedName = async (
+  filesRoot: string,
+  storageKey: string,
+  target: string,
+) => {
+  if (await removeEmptyArtifactAncestors(filesRoot, storageKey, target)) return;
+  await syncParents(target).catch((error) => {
+    // The folder is gone too, and the name with it.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  });
+};
+
 const applyDelete = async (
   filesRoot: string,
   step: StorageMutationRecord["steps"][number],
@@ -1502,12 +1515,7 @@ const applyDelete = async (
   if (!state.exists) {
     // The unlink may have completed before a crash. Seal its directory entry
     // before durably inferring the step as applied.
-    if (!(await removeEmptyArtifactAncestors(filesRoot, key, target))) {
-      await syncParents(target).catch((error) => {
-        // The folder is gone too, and the name with it.
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      });
-    }
+    await sealDeletedName(filesRoot, key, target);
     return;
   }
   if (step.action === "delete_file") {
@@ -1526,6 +1534,40 @@ const applyDelete = async (
   }
   await syncParents(target);
   await removeEmptyArtifactAncestors(filesRoot, key, target);
+};
+
+const DELETES_AT_ONCE = 16;
+
+const deleteStoredFile = async (filesRoot: string, storageKey: string) => {
+  const target = resolveMutationStoragePath(filesRoot, storageKey);
+  await assertSafeStorageAncestors(filesRoot, target);
+  const state = await pathState(target);
+  // Something else took its place, so it is not ours to delete.
+  if (state.exists && state.type !== "file") return;
+  if (state.exists) await rm(target);
+  // Each file has its own folder for previews, so the last one takes it along.
+  if (
+    storageKey.startsWith("derivatives/") &&
+    (await removeArtifactDirectory(path.dirname(target))) === "removed"
+  )
+    return;
+  await sealDeletedName(filesRoot, storageKey, target);
+};
+
+/** Previews and older versions of files that are deleted for good. */
+const deleteStoredFiles = async (
+  filesRoot: string,
+  storageKeys: string[],
+  assertLease: () => void,
+) => {
+  for (let start = 0; start < storageKeys.length; start += DELETES_AT_ONCE) {
+    assertLease();
+    await Promise.all(
+      storageKeys
+        .slice(start, start + DELETES_AT_ONCE)
+        .map((storageKey) => deleteStoredFile(filesRoot, storageKey)),
+    );
+  }
 };
 
 const isCleanup = (action: string) =>
@@ -1842,9 +1884,11 @@ const rejectionWhenNothingMoved = (
   mutation: StorageMutationRecord,
 ) => {
   // The plan is fingerprinted before its locks are taken, so an upload that
-  // finishes in between leaves a stale fingerprint.
+  // finishes in between leaves a stale fingerprint. A trashed folder that got
+  // another file in between stays in the trash.
   if (error instanceof StorageMutationStaleCaptureError) {
-    return USER_STORAGE_MUTATION_KINDS.has(mutation.kind) &&
+    return (USER_STORAGE_MUTATION_KINDS.has(mutation.kind) ||
+      mutation.kind === "folder_purge") &&
       !storageReviewOutcomeOf(mutation.intentJson)
       ? new StorageMutationRejectedError("STORAGE_ITEM_CHANGED")
       : null;
@@ -2055,6 +2099,10 @@ const executeStorageMutationPhases = async <T>({
     intentJson: mutation.intentJson,
     leaseOwner,
     leaseToken,
+    deleteStored: (storageKeys) =>
+      deleteStoredFiles(filesRoot, storageKeys, () => {
+        if (leaseFailure()) throw leaseFailure();
+      }),
     afterChunk: () => hook("metadata_chunk_applied"),
   });
   const result = await commitStorageMutationMetadata({

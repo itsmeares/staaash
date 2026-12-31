@@ -15,6 +15,9 @@ import {
 import { type Db, getDb, type JsonValue, sql, toJson } from "./client";
 import {
   applyFolderTreeRows,
+  deleteTreeFiles,
+  deleteTreeFolders,
+  findTreeFilesToDelete,
   type FolderTreeChange,
   folderTreeOf,
   type FolderTreeProgress,
@@ -914,9 +917,10 @@ export const committedChangeFeedEntities = (intentJson: unknown) => {
 };
 
 // A small folder changes whole in the last transaction, so it can still be
-// rolled back until then. A larger one is done before that, in chunks.
+// rolled back until then. A larger one is done before that, in chunks, and so
+// is everything inside a folder that is deleted for good.
 const isLargeTree = (tree: FolderTreeChange) =>
-  tree.itemCount > STORAGE_MUTATION_CHUNK_SIZE;
+  Boolean(tree.deletes) || tree.itemCount > STORAGE_MUTATION_CHUNK_SIZE;
 
 export const applyStorageMutationIntentMetadata = async (
   tx: Db,
@@ -2536,15 +2540,39 @@ const nextTreeChunkSize = (size: number, tookMs: number) => {
     : size;
 };
 
-const applyLargeTree = async ({
-  tree,
-  fence,
-  afterChunk,
-}: {
+type TreeRun = {
   tree: FolderTreeChange;
   fence: { mutationId: string; leaseOwner: string; leaseToken: bigint };
   afterChunk?: () => Promise<void>;
-}) => {
+};
+
+/** Counted with its rows: from the first one on, the change only goes forward. */
+const runTreeChunk = (
+  { tree, fence }: TreeRun,
+  apply: (tx: Db) => Promise<number>,
+) =>
+  runFencedStorageTransaction(
+    fence,
+    async (tx) => {
+      const count = await apply(tx);
+      if (count > 0)
+        await tx
+          .updateTable("StorageMutation")
+          .set((eb) => ({
+            metadataOperationsApplied: eb(
+              "metadataOperationsApplied",
+              "+",
+              count,
+            ),
+          }))
+          .where("id", "=", fence.mutationId)
+          .execute();
+      return count;
+    },
+    { ownerUserId: tree.ownerUserId },
+  );
+
+const applyLargeTree = async (run: TreeRun) => {
   let progress: FolderTreeProgress = { foldersAfter: "" };
   // Starts small, so a slow server never gets stuck on a chunk it can't finish.
   let size = MIN_TREE_CHUNK_SIZE;
@@ -2553,31 +2581,43 @@ const applyLargeTree = async ({
     const startedAt = performance.now();
     // A chunk that has to run again starts from where this one did.
     const next = { ...progress };
-    applied = await runFencedStorageTransaction(
-      fence,
-      async (tx) => {
-        Object.assign(next, progress);
-        const count = await applyFolderTreeRows(tx, tree, next, size);
-        if (count > 0)
-          await tx
-            .updateTable("StorageMutation")
-            .set((eb) => ({
-              metadataOperationsApplied: eb(
-                "metadataOperationsApplied",
-                "+",
-                count,
-              ),
-            }))
-            .where("id", "=", fence.mutationId)
-            .execute();
-        return count;
-      },
-      { ownerUserId: tree.ownerUserId },
-    );
+    applied = await runTreeChunk(run, async (tx) => {
+      Object.assign(next, progress);
+      return applyFolderTreeRows(tx, run.tree, next, size);
+    });
     progress = next;
     size = nextTreeChunkSize(size, performance.now() - startedAt);
-    if (applied > 0) await afterChunk?.();
+    if (applied > 0) await run.afterChunk?.();
   } while (applied > 0);
+};
+
+/**
+ * Deletes everything inside a folder for good. The bytes kept outside it go
+ * before the rows that name them, so an interrupted run finds what is left.
+ */
+const deleteTree = async (
+  run: TreeRun,
+  deleteStored: (storageKeys: string[]) => Promise<void>,
+) => {
+  // No byte goes while the change could still be rolled back.
+  await runTreeChunk(run, async () => 1);
+  for (;;) {
+    const { fileIds, keptKeys } = await findTreeFilesToDelete(
+      getDb(),
+      run.tree,
+      MIN_TREE_CHUNK_SIZE,
+    );
+    if (fileIds.length === 0) break;
+    await deleteStored(keptKeys);
+    await runTreeChunk(run, (tx) => deleteTreeFiles(tx, fileIds));
+    await run.afterChunk?.();
+  }
+  while (
+    await runTreeChunk(run, (tx) =>
+      deleteTreeFolders(tx, run.tree, MIN_TREE_CHUNK_SIZE),
+    )
+  )
+    await run.afterChunk?.();
 };
 
 /**
@@ -2593,6 +2633,7 @@ export const applyStorageMutationBulkMetadata = async ({
   intentJson,
   leaseOwner,
   leaseToken,
+  deleteStored,
   afterChunk,
 }: {
   mutationId: string;
@@ -2600,15 +2641,18 @@ export const applyStorageMutationBulkMetadata = async ({
   intentJson: unknown;
   leaseOwner: string;
   leaseToken: bigint;
+  /** Deletes bytes a folder's files kept outside it. */
+  deleteStored: (storageKeys: string[]) => Promise<void>;
   afterChunk?: () => Promise<void>;
 }) => {
   const tree = folderTreeOf(intentJson);
   if (tree && isLargeTree(tree)) {
-    await applyLargeTree({
+    const run = {
       tree,
       fence: { mutationId, leaseOwner, leaseToken },
       afterChunk,
-    });
+    };
+    await (tree.deletes ? deleteTree(run, deleteStored) : applyLargeTree(run));
   }
   const intent = bulkIntentOf(intentJson);
   if (!intent) return;

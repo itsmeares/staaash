@@ -25,7 +25,7 @@ The worker claims expired mutations with a new monotonic fence token and renews
 a 30-second lease every 10 seconds. A stale executor cannot commit metadata.
 A `prepared` mutation belongs to the process that prepared it for the same 30
 seconds, so the worker does not take a change its request is about to run. A
-batch move or background Empty trash is handed to the worker instead: its
+batch move or Empty trash is handed to the worker instead: its
 `nextAttemptAt` is set when it is prepared, and the worker starts it at once.
 Filesystem steps are idempotent:
 
@@ -62,11 +62,19 @@ first, then every file whose path still starts with the old one. A chunk only
 takes what is left, so a retry needs no saved position. Chunks start at 100
 rows and grow to 10,000 while they stay fast, and shrink on a slow server.
 
-A folder purge still writes one journal entity and one metadata operation for
-every file and folder inside it, and so did every folder change prepared by
-2.3 or older. Recovery finishes both. When either list is longer than 1,000,
-the journal prepares entities and applies descendant metadata in chunks of at
-most 1,000:
+Deleting a trashed folder for good is one note too, with
+`intentJson.tree.deletes`. The disk moves the folder to `tmp/quarantine/`. Then
+its files go 100 at a time: first the previews and older versions kept outside
+the folder, then the rows that name them, so a retry finds what is left. The
+folders inside follow, the deepest first, then the folder itself with its trash
+entry, and the bytes in quarantine go last. Before the first preview is deleted
+the mutation is marked as only going forward. When a file arrived in the folder
+after planning, the delete is aborted and the folder stays in the trash.
+
+Every folder change prepared by 2.3 or older wrote one journal entity and one
+metadata operation for every file and folder inside it. Recovery still finishes
+those. When either list is longer than 1,000, the journal prepares entities and
+applies descendant metadata in chunks of at most 1,000:
 
 - **Preparation.** The first transaction takes the locks and writes the
   mutation as `preparing`, with only the folder's own operations in its
@@ -96,8 +104,8 @@ For every folder change:
   moved bytes.
 - **Visibility.** Every item in the folder stays hidden until the mutation
   finishes, behind its journal entity or the note on a folder above it, so
-  nobody reads a folder that is half moved. Sync refuses the whole snapshot while unfinished journal work affects
-  its tree. Ancestor folder sizes can change between chunks.
+  nobody reads a folder that is half moved. Sync refuses the whole snapshot
+  while unfinished journal work affects its tree. Ancestor folder sizes can change between chunks.
 - **Change feed.** It records one entry for the folder, which covers
   everything inside it, as it does for a small folder.
 

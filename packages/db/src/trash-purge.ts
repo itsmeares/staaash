@@ -1,6 +1,8 @@
 import path from "node:path";
 
+import { getDb } from "./client";
 import { buildFileVersionPurge, findFileVersions } from "./file-versions";
+import type { FolderTreeChange } from "./folder-tree-change";
 import { findStoredMediaDerivatives } from "./media-derivatives";
 import {
   calculateStorageFileChecksum,
@@ -25,11 +27,7 @@ type FileRow = Row & {
   contentChecksum?: string | null;
   storageStatus?: string;
 };
-type FolderRow = Row & {
-  name: string;
-  parentId: string | null;
-  deletedAt: Date | null;
-};
+type FolderRow = { id: string; name: string; parentId: string | null };
 
 /** Undefined when nothing readable is stored there. */
 export const checksumIfDeterminable = async (
@@ -184,21 +182,6 @@ export const planFilePurge = async ({
   return { operations, steps, entities: rows.entities };
 };
 
-/** How many of the given folders sit above this one. */
-const folderDepthResolver = (folders: FolderRow[]) => {
-  const parents = new Map(folders.map(({ id, parentId }) => [id, parentId]));
-  return (folderId: string) => {
-    const seen = new Set([folderId]);
-    let parentId = parents.get(folderId);
-    while (parentId && parents.has(parentId)) {
-      if (seen.has(parentId)) throw new Error("Trash folder cycle.");
-      seen.add(parentId);
-      parentId = parents.get(parentId);
-    }
-    return seen.size - 1;
-  };
-};
-
 /**
  * The names on disk right now. Refuses a folder that holds anything without a
  * row, because nobody would know what was deleted with it.
@@ -207,7 +190,7 @@ const captureKnownNames = async (
   filesRoot: string,
   rootKey: string,
   folders: FolderRow[],
-  files: FileRow[],
+  files: { storageKey: string }[],
 ) => {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
   const pathOf = (folder: FolderRow): string => {
@@ -239,63 +222,77 @@ const captureKnownNames = async (
   }
 };
 
-/** Deletes one trashed folder tree for good, with every row that went with it. */
+/**
+ * Deletes one trashed folder for good as one note: its bytes wait aside until
+ * every row inside is gone. Nothing inside is listed.
+ */
 export const planFolderPurge = async ({
   filesRoot,
   trashEntry,
-  folders,
-  files,
+  folder,
   quarantineKey,
 }: {
   filesRoot: string;
-  trashEntry: {
-    id: string;
-    storageRootKey: string;
-  };
-  folders: FolderRow[];
-  files: FileRow[];
+  trashEntry: { id: string; storageRootKey: string };
+  folder: Row & { ownerUserId: string; deletedAt: Date | null };
   quarantineKey: string;
 }) => {
+  const db = getDb();
+  const [folders, files] = await Promise.all([
+    db
+      .selectFrom("Folder")
+      .select(["id", "name", "parentId"])
+      .where("trashEntryId", "=", trashEntry.id)
+      .execute(),
+    db
+      .selectFrom("File")
+      .select("storageKey")
+      .where("trashEntryId", "=", trashEntry.id)
+      .execute(),
+  ]);
   const treeManifestDigest = await captureKnownNames(
     filesRoot,
     trashEntry.storageRootKey,
     folders,
     files,
   );
-  const rows = await planFileRows(filesRoot, files);
-  const depth = folderDepthResolver(folders);
   const operations: StorageMetadataOperation[] = [
-    ...rows.operations,
-    ...[...folders]
-      .sort((left, right) => depth(right.id) - depth(left.id))
-      .map((row) => deleteRow("folder", row)),
+    deleteRow("folder", folder),
     { action: "delete_trash_entry", entityId: trashEntry.id },
   ];
-  const tops = folders.filter(({ id }) => depth(id) === 0).length;
-  const tree = { expectedNodeType: "directory" as const, treeManifestDigest };
+  const directory = {
+    expectedNodeType: "directory" as const,
+    treeManifestDigest,
+  };
   const steps: StorageMutationStepInput[] = [
     {
       action: "rename",
       sourceKey: trashEntry.storageRootKey,
       targetKey: quarantineKey,
-      ...tree,
+      ...directory,
     },
-    { action: "delete_tree", targetKey: quarantineKey, ...tree },
-    ...rows.steps,
+    { action: "delete_tree", targetKey: quarantineKey, ...directory },
   ];
+  const tree: FolderTreeChange = {
+    ownerUserId: folder.ownerUserId,
+    folderId: folder.id,
+    sourceKey: trashEntry.storageRootKey,
+    targetKey: quarantineKey,
+    itemCount: folders.length + files.length,
+    from: { trashEntryId: trashEntry.id },
+    to: { trashEntryId: null, deletedAt: null },
+    deletes: true,
+  };
   return {
     operations,
-    // The top folders and the trash entry go last. Everything before them sits
-    // inside them and may commit in chunks.
-    details: { bulkOperationsEnd: operations.length - tops - 1 },
     steps,
     entities: [
-      ...rows.entities,
-      ...folders.map((row) =>
-        deletedEntity("folder", row, {
-          deletedAt: row.deletedAt?.toISOString() ?? null,
-        }),
-      ),
+      deletedEntity("folder", folder, {
+        deletedAt: folder.deletedAt?.toISOString() ?? null,
+      }),
     ],
+    details: { entityType: "folder", entityId: folder.id, tree },
+    deletedFolderCount: folders.length,
+    deletedFileCount: files.length,
   };
 };

@@ -23,7 +23,8 @@ import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { assertStorageEntityReadable } from "../storage-read-guard";
 import { getStoragePath, getStorageRoot } from "../storage";
-import { clearTrash, startClearTrash } from "./clear-trash";
+import { startClearTrash } from "./clear-trash";
+import { emptyTrash } from "./clear-trash.test-helper";
 import {
   countFolderTreeItems,
   readFolderOperation,
@@ -169,7 +170,7 @@ it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a 
       .where("rootEntityId", "=", folder.id)
       .executeTakeFirstOrThrow()
   ).storageRootKey!;
-  await clearTrash(actor, randomUUID());
+  await emptyTrash(actor);
   const purge = await latestMutation(id, "folder_purge");
   expect(purge.status).toBe("succeeded");
   expect(await changesOf(purge.id)).toEqual([

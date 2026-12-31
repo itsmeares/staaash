@@ -29,6 +29,7 @@ export default defineConfig({
       instance: "src/instance.ts",
       admin: "src/admin.ts",
       reconciliation: "src/reconciliation.ts",
+      "file-change-plan": "src/file-change-plan.ts",
       "folder-change-plan": "src/folder-change-plan.ts",
       "folder-tree-change": "src/folder-tree-change.ts",
       "folder-tree": "src/folder-tree.ts",

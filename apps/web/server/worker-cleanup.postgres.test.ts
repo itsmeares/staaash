@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { access, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -19,7 +18,7 @@ import {
 } from "../../worker/src/handlers/staging-cleanup.js";
 import { handleTrashRetention } from "../../worker/src/handlers/trash-retention.js";
 import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
-import { clearTrash } from "./files/clear-trash";
+import { emptyTrash } from "./files/clear-trash.test-helper";
 import { createFilesService } from "./files/service";
 import {
   createFolder,
@@ -390,7 +389,7 @@ it("leaves folders trashed before 1.0 and still cleans up the rest", async () =>
   expect(await leftOver()).toEqual(["Old", "a.txt", "later.txt"]);
 
   await service.trashFile({ ...owner.actor, fileId: later.id });
-  await clearTrash(owner.actor, randomUUID());
+  await emptyTrash(owner.actor);
   expect(await leftOver()).toEqual(["Old", "a.txt"]);
 
   await expect(

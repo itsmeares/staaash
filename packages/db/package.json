@@ -7,6 +7,10 @@
     "dist"
   ],
   "exports": {
+    "./file-change-plan": {
+      "types": "./dist/file-change-plan.d.ts",
+      "default": "./dist/file-change-plan.js"
+    },
     "./folder-change-plan": {
       "types": "./dist/folder-change-plan.d.ts",
       "default": "./dist/folder-change-plan.js"

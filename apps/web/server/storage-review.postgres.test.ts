@@ -46,7 +46,7 @@ import {
   it,
 } from "vite-plus/test";
 
-import { clearTrash } from "@/server/files/clear-trash";
+import { emptyTrash } from "@/server/files/clear-trash.test-helper";
 import { filesService } from "@/server/files/service";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
@@ -1090,10 +1090,7 @@ describe("storage review", () => {
           const stopped = await stopChange();
           await choose(stopped.mutationId, "keep", stopped.drive.user.id);
 
-          await clearTrash(
-            { actorUserId: stopped.drive.user.id },
-            randomUUID(),
-          );
+          await emptyTrash({ actorUserId: stopped.drive.user.id });
 
           expect(await filesBelow(stopped)).toEqual([]);
         },

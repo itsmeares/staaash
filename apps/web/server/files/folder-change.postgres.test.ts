@@ -32,7 +32,7 @@ import {
   getStorageMutationStateMap,
   storageReadPredicate,
 } from "../storage-read-guard";
-import { clearTrash, startClearTrash } from "./clear-trash";
+import { emptyTrash } from "./clear-trash.test-helper";
 import { bytes, seedLargeFolder } from "./large-folder.test-helper";
 import { createFilesService } from "./service";
 
@@ -109,6 +109,19 @@ const addFile = async (owner: Owner, folderId: string, storageKey: string) => {
     mimeType: "text/plain",
     sizeBytes: bytes.length,
   });
+};
+
+/** Every file left at or below a path. */
+const namesBelow = async (key: string) => {
+  const found = await readdir(getStoragePath(key), {
+    recursive: true,
+    withFileTypes: true,
+  }).catch((error) => {
+    if (error.code === "ENOENT") return [];
+    if (error.code === "ENOTDIR") return [{ name: key, isFile: () => true }];
+    throw error;
+  });
+  return found.filter((entry) => entry.isFile()).map((entry) => entry.name);
 };
 
 /** A folder with one file, as `files/<owner>/<name>/known.txt`. */
@@ -422,48 +435,40 @@ it("refuses a folder whose file is stored somewhere else", async () => {
   expect(await exists(`files/${owner.id}/Mixed/known.txt`)).toBe(true);
 });
 
-it.each(["the web app", "the worker"])(
-  "takes an unknown file along, but %s never deletes it for good",
-  async (where) => {
-    const owner = await createOnboardedOwner();
-    const { folder, key } = await seedSmall(owner, "Album");
-    const known = await seedSmall(owner, "Known");
-    await writeFile(getStoragePath(`${key}/unknown.txt`), "put there by hand");
-    await service.renameFolder({
-      ...owner.actor,
-      folderId: folder.id,
-      name: "Photos",
-    });
-    expect(await exists(`files/${owner.id}/Photos/unknown.txt`)).toBe(true);
-    await service.trashFolder({ ...owner.actor, folderId: folder.id });
-    await service.trashFolder({ ...owner.actor, folderId: known.folder.id });
+it("takes an unknown file along, but never deletes it for good", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder, key } = await seedSmall(owner, "Album");
+  const known = await seedSmall(owner, "Known");
+  await writeFile(getStoragePath(`${key}/unknown.txt`), "put there by hand");
+  await service.renameFolder({
+    ...owner.actor,
+    folderId: folder.id,
+    name: "Photos",
+  });
+  expect(await exists(`files/${owner.id}/Photos/unknown.txt`)).toBe(true);
+  await service.trashFolder({ ...owner.actor, folderId: folder.id });
+  await service.trashFolder({ ...owner.actor, folderId: known.folder.id });
 
-    if (where === "the web app") {
-      await clearTrash(owner.actor, randomUUID());
-    } else {
-      await startClearTrash(owner.actor, randomUUID());
-      expect((await recover(owner)).status).toBe("succeeded");
-    }
+  expect((await emptyTrash(owner.actor)).status).toBe("succeeded");
 
-    // The other folder went; this one waits in the trash and can come back.
-    expect(
-      await db
-        .selectFrom("TrashEntry")
-        .select("rootEntityId")
-        .where("ownerUserId", "=", owner.id)
-        .execute(),
-    ).toEqual([{ rootEntityId: folder.id }]);
-    await service.restoreFolder({ ...owner.actor, folderId: folder.id });
-    expect(
-      (await readdir(getStoragePath(`files/${owner.id}/Photos`))).sort(),
-    ).toEqual(["known.txt", "unknown.txt"]);
+  // The other folder went; this one waits in the trash and can come back.
+  expect(
+    await db
+      .selectFrom("TrashEntry")
+      .select("rootEntityId")
+      .where("ownerUserId", "=", owner.id)
+      .execute(),
+  ).toEqual([{ rootEntityId: folder.id }]);
+  await service.restoreFolder({ ...owner.actor, folderId: folder.id });
+  expect(
+    (await readdir(getStoragePath(`files/${owner.id}/Photos`))).sort(),
+  ).toEqual(["known.txt", "unknown.txt"]);
 
-    await rm(getStoragePath(`files/${owner.id}/Photos/unknown.txt`));
-    await service.trashFolder({ ...owner.actor, folderId: folder.id });
-    await clearTrash(owner.actor, randomUUID());
-    expect(await filesOf(owner)).toEqual([]);
-  },
-);
+  await rm(getStoragePath(`files/${owner.id}/Photos/unknown.txt`));
+  await service.trashFolder({ ...owner.actor, folderId: folder.id });
+  await emptyTrash(owner.actor);
+  expect(await filesOf(owner)).toEqual([]);
+});
 
 it("deletes a trashed folder whose file changed or is gone", async () => {
   const owner = await createOnboardedOwner();
@@ -477,7 +482,7 @@ it("deletes a trashed folder whose file changed or is gone", async () => {
     "other bytes",
   );
 
-  await clearTrash(owner.actor, randomUUID());
+  await emptyTrash(owner.actor);
 
   expect(await filesOf(owner)).toEqual([]);
   expect(await exists(path.posix.dirname(second!.storageKey))).toBe(false);
@@ -491,8 +496,168 @@ it("deletes no file that arrives while a folder is about to be deleted for good"
   const late = path.posix.join(path.posix.dirname(storageKey), "late.txt");
   faults.planned = () => writeFile(getStoragePath(late), "arrived late");
 
-  await clearTrash(owner.actor, randomUUID()).catch(() => undefined);
+  // The folder stays in the trash, and nobody has to look into it.
+  await expect(emptyTrash(owner.actor)).resolves.toMatchObject({
+    status: "succeeded",
+    response: { deletedFolderCount: 0, deletedFileCount: 0 },
+  });
 
   expect(await readFile(getStoragePath(late), "utf8")).toBe("arrived late");
   expect(await filesOf(owner)).toMatchObject([{ id: file.id, storageKey }]);
+});
+
+/** A preview and an older version, which live outside the folder. */
+const keepBeside = async (owner: Owner, fileId: string) => {
+  const preview = `derivatives/${owner.id}/${fileId}/thumb-480.jpg`;
+  const version = `versions/${owner.id}/${fileId}.txt`;
+  for (const key of [preview, version]) {
+    await mkdir(path.dirname(getStoragePath(key)), { recursive: true });
+    await writeFile(getStoragePath(key), bytes);
+  }
+  await insert("MediaDerivative", {
+    fileId,
+    kind: "thumbnail",
+    profile: "thumb-480",
+    status: "ready",
+    storageKey: preview,
+    sizeBytes: bytes.length,
+  });
+  await insert("FileVersion", {
+    fileId,
+    ownerUserId: owner.id,
+    storageKey: version,
+    mimeType: "text/plain",
+    sizeBytes: bytes.length,
+    contentChecksum: "0".repeat(64),
+    savedAt: new Date(),
+  });
+  return [preview, version];
+};
+
+/** Checks that nobody opens what is left, and names the folders of it. */
+const closedFolders = async (owner: Owner, fileIds: string[]) => {
+  const files = await db
+    .selectFrom("File")
+    .select("id")
+    .where("id", "in", fileIds)
+    .execute();
+  const folders = await db
+    .selectFrom("Folder")
+    .select(["id", "name"])
+    .where("ownerUserId", "=", owner.id)
+    .where("name", "in", ["Inner", "Deep"])
+    .execute();
+  const change = await latestChange(owner);
+  if (change.status === "running") {
+    for (const [type, rows] of [
+      ["file", files],
+      ["folder", folders],
+    ] as const) {
+      const ids = rows.map((row) => row.id);
+      expect([...(await getStorageMutationStateMap(type, ids)).keys()]).toEqual(
+        expect.arrayContaining(ids),
+      );
+    }
+  }
+  return folders.map((folder) => folder.name).join();
+};
+
+it("finishes deleting a folder for good wherever it stops", async () => {
+  const owner = await createOnboardedOwner();
+  const kept = await seedSmall(owner, "Kept");
+  const keptBeside = await keepBeside(owner, kept.file.id);
+  const stoppedAt = new Set<string>();
+  const foldersLeft = new Set<string>();
+  for (let stopAt = 1, stopped = true; stopped; stopAt += 1) {
+    stopped = false;
+    const { folder, file, key } = await seedSmall(owner, `Old ${stopAt}`);
+    const inner = await createFolder(owner, folder.id, "Inner");
+    const deep = await createFolder(owner, inner.id, "Deep");
+    const other = await addFile(owner, deep.id, `${key}/Inner/Deep/b.txt`);
+    const beside = [
+      ...(await keepBeside(owner, file.id)),
+      ...(await keepBeside(owner, other.id)),
+    ];
+    await service.trashFolder({ ...owner.actor, folderId: folder.id });
+    let step = 0;
+    faults.boundary = async (boundary) => {
+      step += 1;
+      if (step !== stopAt) return;
+      stopped = true;
+      stoppedAt.add(boundary);
+      throw new StorageMutationAbruptInterruptionError(boundary as "completed");
+    };
+    await emptyTrash(owner.actor);
+    faults.boundary = undefined;
+    if (stopped)
+      foldersLeft.add(await closedFolders(owner, [file.id, other.id]));
+    for (let tries = 0; tries < 3; tries += 1) await recover(owner);
+
+    expect(
+      await db
+        .selectFrom("StorageMutation")
+        .select(["kind", "status"])
+        .where("ownerUserId", "=", owner.id)
+        .where("status", "!=", "succeeded")
+        .execute(),
+    ).toEqual([]);
+    expect(await filesOf(owner)).toMatchObject([{ id: kept.file.id }]);
+    expect(
+      await db
+        .selectFrom("Folder")
+        .select("name")
+        .where("ownerUserId", "=", owner.id)
+        .where("isFilesRoot", "=", false)
+        .execute(),
+    ).toEqual([{ name: "Kept" }]);
+    for (const gone of [...beside, `.trash/${owner.id}`, "tmp/quarantine"])
+      expect(await namesBelow(gone)).toEqual([]);
+    expect(await exists(`derivatives/${owner.id}/${file.id}`)).toBe(false);
+  }
+  // The deepest folder goes first, so what is left stays linked to the top.
+  expect([...foldersLeft]).toContain("Inner");
+  for (const key of keptBeside) expect(await exists(key)).toBe(true);
+  expect([...stoppedAt]).toEqual(
+    expect.arrayContaining([
+      "filesystem_step_applied",
+      "metadata_chunk_applied",
+      "metadata_committed",
+      "completed",
+    ]),
+  );
+}, 60_000);
+
+it("never takes a delete for good back once kept bytes are gone", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder, file } = await seedSmall(owner, "Old");
+  const [preview] = await keepBeside(owner, file.id);
+  await service.trashFolder({ ...owner.actor, folderId: folder.id });
+  await sql`
+    CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'The database is ill.'; END $$
+  `.execute(db);
+  await sql`CREATE TRIGGER refuse BEFORE DELETE ON "File" EXECUTE FUNCTION refuse_delete()`.execute(
+    db,
+  );
+  try {
+    await emptyTrash(owner.actor);
+    for (let tries = 0; tries < 2; tries += 1) await recover(owner);
+    expect(await exists(preview!)).toBe(false);
+    expect(
+      await db
+        .selectFrom("StorageMutation")
+        .select(["status", "metadataOperationsApplied"])
+        .where("ownerUserId", "=", owner.id)
+        .where("kind", "=", "folder_purge")
+        .executeTakeFirstOrThrow(),
+    ).toEqual({
+      status: "retrying",
+      // Above zero, so the owner can't undo it in the review either.
+      metadataOperationsApplied: expect.toSatisfy((count) => count > 0),
+    });
+  } finally {
+    await sql`DROP FUNCTION refuse_delete CASCADE`.execute(db);
+  }
+  for (let tries = 0; tries < 3; tries += 1) await recover(owner);
+  expect(await filesOf(owner)).toEqual([]);
 });
