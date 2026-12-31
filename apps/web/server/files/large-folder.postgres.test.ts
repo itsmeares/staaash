@@ -34,7 +34,11 @@ import { createFilesService } from "./service";
 import { signInBrowser } from "../auth/browser-session.test-helper";
 import { app } from "../http/app";
 import { countRows } from "../count-rows.test-helper";
-import { bytes, seedLargeFolder } from "./large-folder.test-helper";
+import {
+  bytes,
+  seedLargeFolder,
+  storeOldBulkOperations,
+} from "./large-folder.test-helper";
 import {
   exists,
   createInstance,
@@ -209,7 +213,7 @@ it("empties a trashed folder of 1,531 items in the worker", async () => {
   ).toBe(0);
 }, 120_000);
 
-// A rename journaled by hand, so the test can stop it between chunks.
+// A rename the way 2.3 journaled it, stopped between chunks by the test.
 const prepareLargeRename = async (
   ownerUserId: string,
   rootId: string,
@@ -244,13 +248,12 @@ const prepareLargeRename = async (
       data: { name: "Renamed" },
     },
   ];
-  const { mutation } = await prepareStorageMutation({
+  const prepared = await prepareStorageMutation({
     kind: "folder_rename",
     ownerUserId,
     intentJson: {
       version: 1,
-      metadataOperations: operations,
-      bulkOperationsEnd: operations.length - 1,
+      metadataOperations: operations.slice(-1),
     },
     steps: [
       {
@@ -276,6 +279,10 @@ const prepareLargeRename = async (
         : [],
     ),
   });
+  const mutation = await storeOldBulkOperations(
+    prepared.mutation,
+    operations.slice(0, -1),
+  );
   return { mutation, folder, files, targetKey };
 };
 

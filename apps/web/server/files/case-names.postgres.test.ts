@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
@@ -9,7 +9,15 @@ import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { getStoragePath, getStorageRoot } from "../storage";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
-import { createInstance, createOwner } from "../plain-sql.test-helper";
+import {
+  createFolder,
+  createInstance,
+  createOwner,
+  insert,
+} from "../plain-sql.test-helper";
+import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
+import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
+import { startBatchMove } from "./batch-move-request";
 
 // `gate.size` folder creations wait for each other after their name checks,
 // so each request has checked before any of them creates its folder.
@@ -216,4 +224,81 @@ it("refuses a new name that matches an existing one in another case when the dis
   await expect(prepareCreate(false)).resolves.toMatchObject({
     replayed: false,
   });
+});
+
+it("moves several things past a name that differs only in case when the disk ignores case", async () => {
+  gate.ignoresCase = true;
+  try {
+    const owner = await createOwner();
+    const target = await createFolder(owner, owner.rootId, "Target");
+    const locked = await insert("Folder", {
+      ownerUserId: owner.id,
+      parentId: owner.rootId,
+      name: ".staaash-locked",
+      isLockedRoot: true,
+    });
+    const move = async (destination: { id: string }, items: string[]) => {
+      const folders = [];
+      for (const name of items) {
+        folders.push(await createFolder(owner, owner.rootId, name));
+        await mkdir(getStoragePath(`files/${owner.id}/${name}`), {
+          recursive: true,
+        });
+      }
+      const { mutationId } = await startBatchMove({
+        access: { lockedOpen: true, browser: true },
+        ownerUserId: owner.id,
+        idempotencyKey: randomUUID(),
+        request: {
+          destinationFolderId: destination.id,
+          items: folders.map(({ id }) => ({ id, kind: "folder" as const })),
+          source: "direct",
+        },
+      });
+      await recoverStorageMutations({
+        storagePaths: getWorkerStoragePaths(),
+        kinds: ["batch_move"],
+      });
+      return db
+        .selectFrom("StorageMutation")
+        .select(["status", "resultJson"])
+        .where("id", "=", mutationId)
+        .executeTakeFirstOrThrow();
+    };
+    for (const [folder, name] of [
+      [target, "Target/Report"],
+      [locked, ".staaash-locked/Report"],
+    ] as const) {
+      await createFolder(owner, folder.id, "Report");
+      await mkdir(getStoragePath(`files/${owner.id}/${name}`), {
+        recursive: true,
+      });
+    }
+
+    expect(await move(target, ["REPORT", "Other"])).toMatchObject({
+      status: "succeeded",
+      resultJson: {
+        results: [
+          { status: "failed", code: "FOLDER_NAME_CONFLICT" },
+          { status: "moved" },
+        ],
+      },
+    });
+    expect(await move(locked, ["report"])).toMatchObject({
+      status: "succeeded",
+      resultJson: { movedCount: 1 },
+    });
+    expect(
+      (
+        await db
+          .selectFrom("Folder")
+          .select("name")
+          .where("parentId", "=", locked.id)
+          .orderBy("name")
+          .execute()
+      ).map(({ name }) => name),
+    ).toEqual(["Report", "report (1)"]);
+  } finally {
+    gate.ignoresCase = null;
+  }
 });

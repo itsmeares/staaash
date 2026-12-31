@@ -61,9 +61,7 @@ it("scopes ancestry and archives to the owner, stops cycles, and excludes delete
           getDb(),
           owner.id,
           [shared.id, deleted.id, foreign.id],
-          {
-            includeDeletedRoots: true,
-          },
+          { includeDeleted: true },
         )
       ).map(({ id }) => id),
     ),

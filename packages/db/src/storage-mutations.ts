@@ -1143,61 +1143,6 @@ const getPreparedMetadataOperations = (
   return intentJson.metadataOperations as unknown as StorageMetadataOperation[];
 };
 
-/**
- * A plan names its first `bulkOperationsEnd` operations as changes inside a
- * folder whose own change follows. Above a chunk they are stored as rows, a
- * chunk per transaction, and the intent keeps the rest and their count.
- */
-const splitBulkOperations = (
-  intentJson: JsonValue,
-  operations: StorageMetadataOperation[],
-) => {
-  if (
-    !intentJson ||
-    typeof intentJson !== "object" ||
-    Array.isArray(intentJson) ||
-    !("bulkOperationsEnd" in intentJson)
-  ) {
-    return { intentJson, bulkOperations: [] };
-  }
-  const { bulkOperationsEnd: end, ...intent } = intentJson;
-  if (end === undefined) return { intentJson: intent, bulkOperations: [] };
-  if (
-    typeof end !== "number" ||
-    !Number.isInteger(end) ||
-    end < 0 ||
-    end > operations.length
-  ) {
-    throw new StorageMutationIntentError("Invalid bulk operation range.");
-  }
-  if (end === 0 || operations.length <= STORAGE_MUTATION_CHUNK_SIZE) {
-    return { intentJson: intent, bulkOperations: [] };
-  }
-  return {
-    intentJson: {
-      ...intent,
-      metadataOperations: operations.slice(end) as unknown as JsonValue,
-      bulkOperationCount: end,
-    },
-    bulkOperations: operations.slice(0, end),
-  };
-};
-
-// A retried chunk whose commit was lost writes the same ordinals again.
-const insertStorageMutationOperations = (
-  tx: Db,
-  mutationId: string,
-  firstOrdinal: number,
-  operations: StorageMetadataOperation[],
-) =>
-  sql`
-    INSERT INTO "StorageMutationOperation" ("mutationId", ordinal, operation)
-    SELECT ${mutationId}, ${firstOrdinal}::integer + (position - 1)::integer, operation
-    FROM jsonb_array_elements(${JSON.stringify(operations)}::jsonb)
-      WITH ORDINALITY AS inputs(operation, position)
-    ON CONFLICT ("mutationId", ordinal) DO NOTHING
-  `.execute(tx);
-
 const assertPreparedOwner = (actual: string, expected: string) => {
   if (actual !== expected) {
     throw new StorageMutationConflictError("STORAGE_MUTATION_IN_PROGRESS");
@@ -1951,15 +1896,14 @@ const needsChunkedPreparation = (
 
 /**
  * The first transaction takes the locks and writes the mutation as
- * `preparing`, which no executor runs. Entities, bulk operations and checks
- * follow a chunk per transaction, and the last one marks it `prepared`.
+ * `preparing`, which no executor runs. Entities and checks follow a chunk per
+ * transaction, and the last one marks it `prepared`.
  */
 const prepareChunkedStorageMutation = async (
   input: PrepareStorageMutationInput,
   resourceKeys: string[],
   options: StorageTransactionOptions,
   operations: StorageMetadataOperation[],
-  bulkOperations: StorageMetadataOperation[],
 ) => {
   const created = await runStorageTransaction(async (tx) => {
     if (input.reservedBytes) {
@@ -1989,16 +1933,6 @@ const prepareChunkedStorageMutation = async (
           input.sharedWithMutationId,
         );
       });
-    }
-    for (
-      let at = 0;
-      at < bulkOperations.length;
-      at += STORAGE_MUTATION_CHUNK_SIZE
-    ) {
-      const chunk = bulkOperations.slice(at, at + STORAGE_MUTATION_CHUNK_SIZE);
-      await runPreparationChunk(created.id, (tx) =>
-        insertStorageMutationOperations(tx, created.id, at, chunk),
-      );
     }
     const planned = new Set<string>();
     for (
@@ -2079,25 +2013,19 @@ export const prepareStorageMutation = async (
   const replay = await findPreparedMutationReplay(input);
   if (replay) return replay;
   const operations = getPreparedMetadataOperations(input.intentJson);
-  const { intentJson, bulkOperations } = splitBulkOperations(
-    input.intentJson,
-    operations ?? [],
-  );
-  const stored = { ...input, intentJson };
   try {
     const mutation = needsChunkedPreparation(input, operations)
       ? await prepareChunkedStorageMutation(
-          stored,
+          input,
           resourceKeys,
           options,
           operations ?? [],
-          bulkOperations,
         )
       : await runStorageTransaction(
           (tx) =>
             prepareStorageMutationTransaction(
               tx,
-              stored,
+              input,
               resourceKeys,
               operations,
             ),

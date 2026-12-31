@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { getDb } from "@staaash/db/client";
+import { getDb, sql, toJson } from "@staaash/db/client";
+import type { StorageMetadataOperation } from "@staaash/db/storage-mutations";
 
 import { createFolder } from "../plain-sql.test-helper";
 import { getStoragePath } from "../storage";
@@ -52,4 +53,27 @@ export async function seedLargeFolder(
     );
   }
   return { folder, subfolders, files };
+}
+
+/** Gives a prepared change the operation rows 2.3 wrote for a big folder. */
+export async function storeOldBulkOperations(
+  mutation: { id: string; intentJson: unknown },
+  operations: StorageMetadataOperation[],
+) {
+  await sql`
+    INSERT INTO "StorageMutationOperation" ("mutationId", ordinal, operation)
+    SELECT ${mutation.id}, (position - 1)::integer, operation
+    FROM jsonb_array_elements(${JSON.stringify(operations)}::jsonb)
+      WITH ORDINALITY AS inputs(operation, position)`.execute(getDb());
+  return getDb()
+    .updateTable("StorageMutation")
+    .set({
+      intentJson: toJson({
+        ...(mutation.intentJson as object),
+        bulkOperationCount: operations.length,
+      }),
+    })
+    .where("id", "=", mutation.id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
 }

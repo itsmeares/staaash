@@ -71,22 +71,24 @@ entry, and the bytes in quarantine go last. Before the first preview is deleted
 the mutation is marked as only going forward. When a file arrived in the folder
 after planning, the delete is aborted and the folder stays in the trash.
 
-Every folder change prepared by 2.3 or older wrote one journal entity and one
-metadata operation for every file and folder inside it. Recovery still finishes
-those. When either list is longer than 1,000, the journal prepares entities and
-applies descendant metadata in chunks of at most 1,000:
+A change that names more than 1,000 items, such as moving thousands of selected
+files at once, is prepared in chunks. The first transaction takes the locks and
+writes the mutation as `preparing`. The entities with their revision checks
+follow a chunk per transaction, then the namespace checks, and the last
+transaction marks it `prepared`. No executor runs a `preparing` mutation and
+nothing on disk has moved, so a failed preparation deletes its rows and locks.
+One left for 60 seconds belongs to a request that stopped: worker recovery
+deletes it, and a retry with the same idempotency key starts over.
 
-- **Preparation.** The first transaction takes the locks and writes the
-  mutation as `preparing`, with only the folder's own operations in its
-  intent. Entities and their revision checks follow a chunk per transaction,
-  then the operations for items inside the folder as
-  `StorageMutationOperation` rows, then the namespace checks, and the last
-  transaction marks it `prepared`. No transaction handles more than one chunk,
-  so preparing a large folder fits the transaction limit on a slow server too.
-  No executor runs a `preparing` mutation and nothing on disk
-  has moved, so a failed preparation deletes its rows and locks. One left for
-  60 seconds belongs to a request that stopped: worker recovery deletes it,
-  and a retry with the same idempotency key starts over.
+Moving several items at once is a parent with one child mutation per item. The
+parent holds the selected items and the destination. A file inside a selected
+folder stays readable until that folder's own move starts.
+
+Every folder change prepared by 2.3 or older wrote one journal entity and one
+metadata operation for every file and folder inside it. When there were more
+than 1,000 operations, those for items inside the folder wait as
+`StorageMutationOperation` rows. Recovery still finishes those changes:
+
 - **Commit.** After the disk steps, the operation rows commit a chunk per
   transaction, in order. `metadataOperationsApplied` moves in the
   same transaction as each chunk, so a retry resumes where the last attempt

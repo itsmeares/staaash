@@ -22,13 +22,13 @@ export const readFolderSubtreeIds = (
   client: Db,
   ownerUserId: string,
   folderId: string | string[],
-  { includeDeleted = false, includeDeletedRoots = false } = {},
+  { includeDeleted = false } = {},
 ) =>
   sql<{ id: string }>`
   WITH RECURSIVE subtree AS (
     SELECT id FROM "Folder"
     WHERE id = ANY(${typeof folderId === "string" ? [folderId] : folderId}::text[]) AND "ownerUserId" = ${ownerUserId}
-      ${includeDeleted || includeDeletedRoots ? sql`` : sql`AND "deletedAt" IS NULL`}
+      ${includeDeleted ? sql`` : sql`AND "deletedAt" IS NULL`}
     UNION
     SELECT child.id FROM "Folder" child
     JOIN subtree parent ON child."parentId" = parent.id

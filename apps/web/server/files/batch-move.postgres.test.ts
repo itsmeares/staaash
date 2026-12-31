@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb, type JsonValue, sql } from "@staaash/db/client";
 import {
@@ -51,7 +51,26 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
         .selectFrom("StorageMutationEntity")
         .where("mutationId", "=", mutationId),
     ),
-  ).toBeGreaterThan(2_500);
+  ).toBe(2);
+  // The folder waits for its move; what is inside can be used until then.
+  await expect(
+    assertStorageEntityReadable("folder", source.id),
+  ).rejects.toThrow();
+  await expect(
+    assertStorageEntityReadable("file", files[0]!.id),
+  ).resolves.toBeUndefined();
+  const lateKey = files[0]!.storageKey.replace("0.txt", "late.txt");
+  await writeFile(getStoragePath(lateKey), bytes);
+  const late = await db
+    .insertInto("File")
+    .values({
+      ...files[0]!,
+      id: randomUUID(),
+      originalName: "late.txt",
+      storageKey: lateKey,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
   // A worker claims the move and stops before doing any work.
   const parent = await db
@@ -118,13 +137,13 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
     .where(
       "id",
       "in",
-      files.map((file) => file.id),
+      [...files, late].map((file) => file.id),
     )
     .execute();
-  expect(moved).toHaveLength(files.length);
+  expect(moved).toHaveLength(files.length + 1);
   for (const file of moved) {
     expect(file.storageKey).toMatch(
-      new RegExp(`^files/${userId}/Target/Source/part-\\d+/\\d+\\.txt$`),
+      new RegExp(`^files/${userId}/Target/Source/part-\\d+/(\\d+|late)\\.txt$`),
     );
     expect(await readFile(getStoragePath(file.storageKey))).toEqual(bytes);
   }

@@ -2,7 +2,6 @@ import { hashStorageMutationRequest } from "@staaash/db/storage-mutations";
 import { z } from "zod";
 
 import { getDb } from "@staaash/db/client";
-import { readFolderSubtreeIds } from "@staaash/db/folder-tree";
 import type { StorageMutationEntityInput } from "@staaash/db/storage-mutations";
 
 import { prepareDurableStorageMutationParent } from "@/server/durable-storage-mutation";
@@ -24,54 +23,39 @@ export const batchMoveRequestSchema = z.object({
 
 type BatchMoveRequest = z.infer<typeof batchMoveRequestSchema>;
 
-// Folder moves also guard every descendant so nested reads wait for completion.
-// fallow-ignore-next-line complexity
+/**
+ * Holds the selected items and the destination until the move is done. What is
+ * inside a folder stays usable until that folder's own turn, which hides it.
+ */
 const buildMoveGuardEntities = async (
   ownerUserId: string,
   request: BatchMoveRequest,
 ): Promise<StorageMutationEntityInput[]> => {
-  const fileIds = request.items
-    .filter((item) => item.kind === "file")
-    .map((item) => item.id);
-  const folderIds = request.items
-    .filter((item) => item.kind === "folder")
-    .map((item) => item.id);
-  const subtree = folderIds.length
-    ? await readFolderSubtreeIds(getDb(), ownerUserId, folderIds, {
-        includeDeletedRoots: true,
-      })
-    : [];
-  const guardedFolderIds = subtree.map(({ id }) => id);
-  const db = getDb();
-  const folders = await db
-    .selectFrom("Folder")
-    .select(["id", "storageRevision"])
-    .where("ownerUserId", "=", ownerUserId)
-    .where("id", "in", [...guardedFolderIds, request.destinationFolderId])
-    .execute();
-  const files = await db
-    .selectFrom("File")
-    .select(["id", "storageRevision"])
-    .where("ownerUserId", "=", ownerUserId)
-    .where((eb) =>
-      eb.or([eb("id", "in", fileIds), eb("folderId", "in", guardedFolderIds)]),
-    )
-    .execute();
-  const entities = new Map<string, StorageMutationEntityInput>();
-  const add = (
-    entityType: "file" | "folder",
-    row: { id: string; storageRevision: number },
-  ) => {
-    entities.set(`${entityType}:${row.id}`, {
-      entityType,
-      entityId: row.id,
-      preRevision: row.storageRevision,
-      postRevision: row.storageRevision,
-    });
-  };
-  for (const file of files) add("file", file);
-  for (const folder of folders) add("folder", folder);
-  return [...entities.values()];
+  const idsOf = (kind: "file" | "folder") =>
+    request.items.filter((item) => item.kind === kind).map((item) => item.id);
+  const guarded = await Promise.all(
+    (
+      [
+        ["file", "File", idsOf("file")],
+        ["folder", "Folder", [...idsOf("folder"), request.destinationFolderId]],
+      ] as const
+    ).map(async ([entityType, table, ids]) =>
+      (
+        await getDb()
+          .selectFrom(table as "File")
+          .select(["id", "storageRevision"])
+          .where("ownerUserId", "=", ownerUserId)
+          .where("id", "in", ids)
+          .execute()
+      ).map((row) => ({
+        entityType,
+        entityId: row.id,
+        preRevision: row.storageRevision,
+        postRevision: row.storageRevision,
+      })),
+    ),
+  );
+  return guarded.flat();
 };
 
 /**
