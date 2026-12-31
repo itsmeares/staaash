@@ -1,3 +1,5 @@
+import { maxFilesystemPathBytes } from "@staaash/config/file-names";
+
 import type { Db } from "./client";
 import { type FolderTreeChange, measureTree } from "./folder-tree-change";
 import { resolveMutationStoragePath } from "./storage-mutation-executor";
@@ -8,9 +10,6 @@ import {
   StorageMutationRejectedError,
   type StorageMutationStepInput,
 } from "./storage-mutations";
-
-// Linux PATH_MAX is 4096 bytes including the terminating NUL.
-const MAX_PATH_BYTES = 4_095;
 
 /**
  * Renames, moves, trashes or restores a folder as one note: one rename on disk
@@ -60,7 +59,7 @@ export const planFolderChange = async (
   const targetBytes = Buffer.byteLength(
     resolveMutationStoragePath(filesRoot, targetKey),
   );
-  if (targetBytes + longest > MAX_PATH_BYTES)
+  if (targetBytes + longest > maxFilesystemPathBytes)
     throw new StorageMutationRejectedError("STORAGE_PATH_TOO_LONG");
   const change = { ...data, ...to };
   const metadataOperations: StorageMetadataOperation[] = [

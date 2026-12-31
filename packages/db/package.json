@@ -7,6 +7,10 @@
     "dist"
   ],
   "exports": {
+    "./active-names": {
+      "types": "./dist/active-names.d.ts",
+      "default": "./dist/active-names.js"
+    },
     "./file-change-plan": {
       "types": "./dist/file-change-plan.d.ts",
       "default": "./dist/file-change-plan.js"

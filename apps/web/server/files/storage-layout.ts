@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   findNameProblem,
   maxFilesystemComponentBytes,
+  maxFilesystemPathBytes,
   takeUtf8Bytes,
 } from "@staaash/config/file-names";
 import {
@@ -25,9 +26,6 @@ export const keepWindowsUnsafeNames = (kept: boolean) => {
 
 /** Whether new names must also fit on a Windows disk. */
 export const onlyWindowsNames = () => windowsNamesOnly;
-
-// Linux PATH_MAX is 4096 bytes including the terminating NUL.
-const maxFilesystemPathBytes = 4095;
 
 const truncateStorageComponentName = ({
   name,

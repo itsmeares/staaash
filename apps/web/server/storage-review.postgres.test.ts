@@ -47,6 +47,7 @@ import {
 } from "vite-plus/test";
 
 import { emptyTrash } from "@/server/files/clear-trash.test-helper";
+import { storeOldBulkOperations } from "@/server/files/large-folder.test-helper";
 import { filesService } from "@/server/files/service";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
@@ -200,12 +201,7 @@ const stopFolderMove = async (
       additionalBytes: "0",
     }),
   );
-  const intentJson = bulk
-    ? {
-        ...intent([...quotaChecks, fileUpdate, treeUpdate]),
-        bulkOperationsEnd: quotaChecks.length + 1,
-      }
-    : intent([treeUpdate, fileUpdate]);
+  const intentJson = intent(bulk ? [treeUpdate] : [treeUpdate, fileUpdate]);
   const { mutation } = await prepareStorageMutation({
     kind: "folder_move",
     ownerUserId: drive.user.id,
@@ -255,6 +251,8 @@ const stopFolderMove = async (
       },
     ],
   });
+  if (bulk)
+    await storeOldBulkOperations(mutation, [...quotaChecks, fileUpdate]);
   await arrange({ source, target });
   await expect(run(mutation.id, intentJson)).rejects.toMatchObject(stop);
   return { mutationId: mutation.id, tree, file, bytes, source, target };

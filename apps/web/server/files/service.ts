@@ -47,6 +47,7 @@ import {
   checksumIfDeterminable,
   planFilePurge,
 } from "@staaash/db/trash-purge";
+import { namesInFolder } from "@staaash/db/active-names";
 import { planFileChange } from "@staaash/db/file-change-plan";
 import { planFolderChange } from "@staaash/db/folder-change-plan";
 import { assertUserStorageQuotaAvailable } from "@/server/user-storage";
@@ -1352,19 +1353,6 @@ export const createFilesService = () => {
   };
 
   /** Every name a new file or folder in this folder has to avoid. */
-  const namesIn = async (ownerUserId: string, folderId: string) => {
-    const [folders, files] = await Promise.all([
-      filesRepository.listChildFolders(ownerUserId, folderId, {
-        includeDeleted: false,
-      }),
-      filesRepository.listChildFiles(ownerUserId, folderId, {
-        includeDeleted: false,
-        includeMissing: true,
-      }),
-    ]);
-    return [...folders, ...files].map(({ name }) => name);
-  };
-
   const resolveDurableFileFingerprint = async (file: StoredFile) =>
     file.contentChecksum ??
     (await fingerprintFileIfDeterminable(file.storageKey)) ??
@@ -3885,7 +3873,7 @@ export const createFilesService = () => {
           parentId: destination.id,
           name: buildSafeRenamedFileName(
             plan.folder.name,
-            await namesIn(ownerUserId, destination.id),
+            await namesInFolder(getDb(), destination.id),
             { keepExtension: false },
           ),
         });
@@ -4377,7 +4365,7 @@ export const createFilesService = () => {
 
             if (item.conflictStrategy === "safeRename") {
               finalName = buildSafeRenamedFileName(normalizedName, [
-                ...(await namesIn(targetFolder.ownerUserId, targetFolder.id)),
+                ...(await namesInFolder(getDb(), targetFolder.id)),
                 ...pendingCreates.map((entry) => entry.name),
               ]);
             } else {
@@ -4647,7 +4635,7 @@ export const createFilesService = () => {
           if (conflictStrategy === "safeRename") {
             finalName = buildSafeRenamedFileName(
               normalizedName,
-              await namesIn(targetFolder.ownerUserId, targetFolder.id),
+              await namesInFolder(getDb(), targetFolder.id),
             );
           } else {
             throw new FilesError(

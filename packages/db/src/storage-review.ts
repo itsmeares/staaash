@@ -3,10 +3,14 @@ import path from "node:path";
 
 import type { Updateable } from "kysely";
 
-import { LOCKED_FOLDER_NAME } from "@staaash/config/file-names";
+import {
+  LOCKED_FOLDER_NAME,
+  maxFilesystemPathBytes,
+} from "@staaash/config/file-names";
 import { resolveUploadMimeType } from "@staaash/config/media-types";
 import { normalizeTimeZone } from "@staaash/config/time-zone";
 
+import { nameTakenInFolder } from "./active-names";
 import { inChunks } from "./chunks";
 import { type FolderTreeChange, folderTreeOf } from "./folder-tree-change";
 import { type Db, getDb, type JsonValue, sql, toJson } from "./client";
@@ -330,39 +334,6 @@ const findDriveFolder = async (
   return folder ?? null;
 };
 
-const nameTakenInFolder = async (
-  folderId: string,
-  name: string,
-  ignoresCase: boolean,
-) => {
-  const isTaken = (column: "originalName" | "name") =>
-    ignoresCase
-      ? sql<boolean>`lower(upper(${sql.ref(column)})) = lower(upper(${name}))`
-      : sql<boolean>`${sql.ref(column)} = ${name}`;
-  const [file, folder] = await Promise.all([
-    getDb()
-      .selectFrom("File")
-      .select("id")
-      .where("folderId", "=", folderId)
-      .where(isTaken("originalName"))
-      .where("deletedAt", "is", null)
-      .limit(1)
-      .executeTakeFirst(),
-    getDb()
-      .selectFrom("Folder")
-      .select("id")
-      .where("parentId", "=", folderId)
-      .where(isTaken("name"))
-      .where("deletedAt", "is", null)
-      .limit(1)
-      .executeTakeFirst(),
-  ]);
-  return Boolean(file || folder);
-};
-
-// Linux PATH_MAX is 4096 bytes including the terminating NUL.
-const MAX_PATH_BYTES = 4095;
-
 type CopyPlace = {
   key: string;
   name: string;
@@ -447,7 +418,12 @@ const copyNameTaken = async (
   !(await storageKeyIsFree(context.filesRoot, key)) ||
   Boolean(
     folder &&
-    (await nameTakenInFolder(folder.id, copyName, context.ignoresCase)),
+    (await nameTakenInFolder(getDb(), {
+      ownerUserId: context.mutation.ownerUserId,
+      folderId: folder.id,
+      name: copyName,
+      ignoresCase: context.ignoresCase,
+    })),
   );
 
 const freeCopyPlace = async (
@@ -465,7 +441,7 @@ const freeCopyPlace = async (
     const longest =
       Buffer.byteLength(path.resolve(context.filesRoot, key)) +
       (innerBytes ? innerBytes + 1 : 0);
-    if (longest > MAX_PATH_BYTES) return null;
+    if (longest > maxFilesystemPathBytes) return null;
     if (await copyNameTaken(context, key, folder, copyName)) continue;
     context.takenKeys.add(key.toLowerCase());
     return { key, name: copyName, folder };

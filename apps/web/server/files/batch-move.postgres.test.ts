@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb, type JsonValue, sql } from "@staaash/db/client";
 import {
@@ -51,7 +51,26 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
         .selectFrom("StorageMutationEntity")
         .where("mutationId", "=", mutationId),
     ),
-  ).toBeGreaterThan(2_500);
+  ).toBe(2);
+  // The folder waits for its move; what is inside can be used until then.
+  await expect(
+    assertStorageEntityReadable("folder", source.id),
+  ).rejects.toThrow();
+  await expect(
+    assertStorageEntityReadable("file", files[0]!.id),
+  ).resolves.toBeUndefined();
+  const lateKey = files[0]!.storageKey.replace("0.txt", "late.txt");
+  await writeFile(getStoragePath(lateKey), bytes);
+  const late = await db
+    .insertInto("File")
+    .values({
+      ...files[0]!,
+      id: randomUUID(),
+      originalName: "late.txt",
+      storageKey: lateKey,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
   // A worker claims the move and stops before doing any work.
   const parent = await db
@@ -118,13 +137,13 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
     .where(
       "id",
       "in",
-      files.map((file) => file.id),
+      [...files, late].map((file) => file.id),
     )
     .execute();
-  expect(moved).toHaveLength(files.length);
+  expect(moved).toHaveLength(files.length + 1);
   for (const file of moved) {
     expect(file.storageKey).toMatch(
-      new RegExp(`^files/${userId}/Target/Source/part-\\d+/\\d+\\.txt$`),
+      new RegExp(`^files/${userId}/Target/Source/part-\\d+/(\\d+|late)\\.txt$`),
     );
     expect(await readFile(getStoragePath(file.storageKey))).toEqual(bytes);
   }
@@ -214,6 +233,56 @@ const failClaimsFor = async (mutationId: string) => {
     await sql.raw(`DROP FUNCTION IF EXISTS fail_claim_${suffix}`).execute(db);
   };
 };
+
+it("refuses a folder that holds something the owner still has to review", async () => {
+  const owner = await createOwner();
+  const outer = await createFolder(owner, owner.rootId, "Outer");
+  const inner = await createFolder(owner, outer.id, "Inner");
+  const quiet = await createFolder(owner, owner.rootId, "Quiet");
+  const target = await createFolder(owner, owner.rootId, "Target");
+  for (const name of ["Outer/Inner", "Quiet", "Target"])
+    await mkdir(getStoragePath(`files/${owner.id}/${name}`), {
+      recursive: true,
+    });
+  const stopped = await prepareStorageMutation({
+    kind: "folder_rename",
+    ownerUserId: owner.id,
+    intentJson: { version: 1, metadataOperations: [] },
+    entities: [
+      {
+        entityType: "folder",
+        entityId: inner.id,
+        preRevision: 0,
+        postRevision: 1,
+      },
+    ],
+    readStorageKeys: [`files/${owner.id}/Outer/Inner`],
+    steps: [],
+  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ status: "recovery_required" })
+    .where("id", "=", stopped.mutation.id)
+    .execute();
+  const move = (id: string) =>
+    startBatchMove({
+      access: { lockedOpen: false, browser: true },
+      ownerUserId: owner.id,
+      idempotencyKey: randomUUID(),
+      request: {
+        destinationFolderId: target.id,
+        items: [{ id, kind: "folder" }],
+        source: "direct",
+      },
+    });
+
+  await expect(move(outer.id)).rejects.toMatchObject({
+    code: "STORAGE_RECOVERY_REQUIRED",
+  });
+  await expect(move(quiet.id)).resolves.toMatchObject({
+    operation: { status: "queued" },
+  });
+});
 
 it("gives up on a move that can never start and frees its items", async () => {
   const { id: userId, rootId } = await createOwner();

@@ -18,6 +18,9 @@ export const hideLockedPaths = (text: string) =>
 /** The longest file or folder name a disk accepts, in bytes. */
 export const maxFilesystemComponentBytes = 255;
 
+// Linux PATH_MAX is 4096 bytes including the terminating NUL.
+export const maxFilesystemPathBytes = 4095;
+
 /** Characters Windows refuses in a name. Linux and macOS disks keep them. */
 export const WINDOWS_NAME_CHARACTERS = /[\\<>:"|?*]/;
 

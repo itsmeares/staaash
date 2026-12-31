@@ -4,6 +4,7 @@ import path from "node:path";
 import { lstat } from "node:fs/promises";
 
 import { buildSafeRenamedFileName } from "@staaash/config/file-names";
+import { nameTakenInFolder, namesInFolder } from "@staaash/db/active-names";
 import { type Db, getDb, type JsonValue } from "@staaash/db/client";
 import {
   checksumIfDeterminable,
@@ -23,7 +24,10 @@ import {
   type ClaimedStorageMutation,
   StorageMutationRejectedError,
 } from "@staaash/db/storage-mutations";
-import { resolveMutationStoragePath } from "@staaash/db/storage-mutation-executor";
+import {
+  assertStorageFilesystemSupported,
+  resolveMutationStoragePath,
+} from "@staaash/db/storage-mutation-executor";
 
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
 import { runWorkerStorageMutation } from "../durable-storage-mutation.js";
@@ -494,69 +498,39 @@ const readBatchFileContent = async (
   }
 };
 
-const nameTaken = async (
-  ownerUserId: string,
-  folderId: string,
-  name: string,
-  exceptId: string,
-) => {
-  const db = getDb();
-  const taken = await Promise.all([
-    db
-      .selectFrom("File")
-      .select("id")
-      .where("ownerUserId", "=", ownerUserId)
-      .where("folderId", "=", folderId)
-      .where("originalName", "=", name)
-      .where("deletedAt", "is", null)
-      .where("id", "!=", exceptId)
-      .limit(1)
-      .executeTakeFirst(),
-    db
-      .selectFrom("Folder")
-      .select("id")
-      .where("ownerUserId", "=", ownerUserId)
-      .where("parentId", "=", folderId)
-      .where("name", "=", name)
-      .where("deletedAt", "is", null)
-      .where("id", "!=", exceptId)
-      .limit(1)
-      .executeTakeFirst(),
-  ]);
-  return taken.some(Boolean);
-};
-
 /**
- * Moving into Locked never asks about a name that is taken; it picks
- * "name (1)" instead, as an upload does.
+ * The name to use in the destination. Moving into Locked never asks about a
+ * name that is taken; it picks "name (1)" instead, as an upload does.
  */
-const freeLockedName = async (
-  ownerUserId: string,
-  destinationId: string,
-  name: string,
-  { keepExtension }: { keepExtension: boolean },
-) => {
-  const db = getDb();
-  const [files, folders] = await Promise.all([
-    db
-      .selectFrom("File")
-      .select("originalName as name")
-      .where("ownerUserId", "=", ownerUserId)
-      .where("folderId", "=", destinationId)
-      .where("deletedAt", "is", null)
-      .execute(),
-    db
-      .selectFrom("Folder")
-      .select("name")
-      .where("ownerUserId", "=", ownerUserId)
-      .where("parentId", "=", destinationId)
-      .where("deletedAt", "is", null)
-      .execute(),
-  ]);
+const nameInDestination = async ({
+  ownerUserId,
+  item,
+  destination,
+  filesRoot,
+}: {
+  ownerUserId: string;
+  item: { id: string; name: string; kind: "file" | "folder" };
+  destination: { id: string; isLockedRoot: boolean };
+  filesRoot: string;
+}) => {
+  const { ignoresCase } = await assertStorageFilesystemSupported(filesRoot);
+  const taken = await nameTakenInFolder(getDb(), {
+    ownerUserId,
+    folderId: destination.id,
+    name: item.name,
+    ignoresCase,
+    exceptId: item.id,
+  });
+  if (!taken) return item.name;
+  if (!destination.isLockedRoot) {
+    throw new Error(
+      item.kind === "file" ? "FILE_NAME_CONFLICT" : "FOLDER_NAME_CONFLICT",
+    );
+  }
   return buildSafeRenamedFileName(
-    name,
-    [...files, ...folders].map((item) => item.name),
-    { keepExtension },
+    item.name,
+    await namesInFolder(getDb(), destination.id),
+    { keepExtension: item.kind === "file" },
   );
 };
 
@@ -584,25 +558,12 @@ const buildBatchFileMovePlan = async ({
   );
   if (file.storageStatus === "missing") throw new Error("FILE_CONTENT_MISSING");
   if (file.folderId === destination.id) throw new Error("FILE_MOVE_NOOP");
-  const conflict = await nameTaken(
-    parent.ownerUserId,
-    destination.id,
-    file.originalName,
-    file.id,
-  );
-  if (conflict && !destination.isLockedRoot) {
-    throw new Error("FILE_NAME_CONFLICT");
-  }
-  const name = conflict
-    ? await freeLockedName(
-        parent.ownerUserId,
-        destination.id,
-        file.originalName,
-        {
-          keepExtension: true,
-        },
-      )
-    : file.originalName;
+  const name = await nameInDestination({
+    ownerUserId: parent.ownerUserId,
+    item: { id: file.id, name: file.originalName, kind: "file" },
+    destination,
+    filesRoot: storagePaths.filesRoot,
+  });
   return planFileChange({
     file,
     content: {
@@ -644,20 +605,12 @@ const buildBatchFolderMovePlan = async ({
     throw new Error("FOLDER_NOT_FOUND");
   }
   if (folder.parentId === destination.id) throw new Error("FOLDER_MOVE_NOOP");
-  const conflict = await nameTaken(
-    parent.ownerUserId,
-    destination.id,
-    folder.name,
-    folder.id,
-  );
-  if (conflict && !destination.isLockedRoot) {
-    throw new Error("FOLDER_NAME_CONFLICT");
-  }
-  const name = conflict
-    ? await freeLockedName(parent.ownerUserId, destination.id, folder.name, {
-        keepExtension: false,
-      })
-    : folder.name;
+  const name = await nameInDestination({
+    ownerUserId: parent.ownerUserId,
+    item: { id: folder.id, name: folder.name, kind: "folder" },
+    destination,
+    filesRoot: storagePaths.filesRoot,
+  });
   const sourceKey = layout.resolve(folder.id);
   const targetKey = path.posix.join(destinationKey, name);
   const plan = await planFolderChange(getDb(), {

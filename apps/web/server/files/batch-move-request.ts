@@ -1,8 +1,7 @@
 import { hashStorageMutationRequest } from "@staaash/db/storage-mutations";
 import { z } from "zod";
 
-import { getDb } from "@staaash/db/client";
-import { readFolderSubtreeIds } from "@staaash/db/folder-tree";
+import { getDb, sql } from "@staaash/db/client";
 import type { StorageMutationEntityInput } from "@staaash/db/storage-mutations";
 
 import { prepareDurableStorageMutationParent } from "@/server/durable-storage-mutation";
@@ -24,54 +23,72 @@ export const batchMoveRequestSchema = z.object({
 
 type BatchMoveRequest = z.infer<typeof batchMoveRequestSchema>;
 
-// Folder moves also guard every descendant so nested reads wait for completion.
-// fallow-ignore-next-line complexity
+/**
+ * What is inside the selected folders and waits for the owner's review. It
+ * keeps its place locked, so the move could never start.
+ */
+const findStoppedInside = async (ownerUserId: string, folderIds: string[]) =>
+  (
+    await sql<
+      Pick<StorageMutationEntityInput, "entityType" | "entityId"> & {
+        storageRevision: number;
+      }
+    >`
+      WITH RECURSIVE up AS (
+        SELECT entity."entityType", entity."entityId",
+          COALESCE(file."storageRevision", folder."storageRevision") AS "storageRevision",
+          COALESCE(file."folderId", folder."parentId") AS "folderId"
+        FROM "StorageMutation" mutation
+        JOIN "StorageMutationEntity" entity ON entity."mutationId" = mutation.id
+        LEFT JOIN "File" file ON entity."entityType" = 'file' AND file.id = entity."entityId"
+        LEFT JOIN "Folder" folder ON entity."entityType" = 'folder' AND folder.id = entity."entityId"
+        WHERE mutation."ownerUserId" = ${ownerUserId} AND mutation.status = 'recovery_required'
+      UNION
+        SELECT up."entityType", up."entityId", up."storageRevision", parent."parentId"
+        FROM up JOIN "Folder" parent ON parent.id = up."folderId"
+      )
+      SELECT "entityType", "entityId", "storageRevision" FROM up
+      WHERE "folderId" = ANY(${folderIds}::text[])
+      LIMIT 1`.execute(getDb())
+  ).rows;
+
+/**
+ * Holds the selected items and the destination until the move is done. What is
+ * inside a folder stays usable until that folder's own turn, which hides it.
+ */
 const buildMoveGuardEntities = async (
   ownerUserId: string,
   request: BatchMoveRequest,
 ): Promise<StorageMutationEntityInput[]> => {
-  const fileIds = request.items
-    .filter((item) => item.kind === "file")
-    .map((item) => item.id);
-  const folderIds = request.items
-    .filter((item) => item.kind === "folder")
-    .map((item) => item.id);
-  const subtree = folderIds.length
-    ? await readFolderSubtreeIds(getDb(), ownerUserId, folderIds, {
-        includeDeletedRoots: true,
-      })
-    : [];
-  const guardedFolderIds = subtree.map(({ id }) => id);
-  const db = getDb();
-  const folders = await db
-    .selectFrom("Folder")
-    .select(["id", "storageRevision"])
-    .where("ownerUserId", "=", ownerUserId)
-    .where("id", "in", [...guardedFolderIds, request.destinationFolderId])
-    .execute();
-  const files = await db
-    .selectFrom("File")
-    .select(["id", "storageRevision"])
-    .where("ownerUserId", "=", ownerUserId)
-    .where((eb) =>
-      eb.or([eb("id", "in", fileIds), eb("folderId", "in", guardedFolderIds)]),
-    )
-    .execute();
-  const entities = new Map<string, StorageMutationEntityInput>();
-  const add = (
-    entityType: "file" | "folder",
-    row: { id: string; storageRevision: number },
-  ) => {
-    entities.set(`${entityType}:${row.id}`, {
+  const idsOf = (kind: "file" | "folder") =>
+    request.items.filter((item) => item.kind === kind).map((item) => item.id);
+  const stopped = await findStoppedInside(ownerUserId, idsOf("folder"));
+  const guarded = await Promise.all(
+    (
+      [
+        ["file", "File", idsOf("file")],
+        ["folder", "Folder", [...idsOf("folder"), request.destinationFolderId]],
+      ] as const
+    ).map(async ([entityType, table, ids]) =>
+      (
+        await getDb()
+          .selectFrom(table as "File")
+          .select(["id", "storageRevision"])
+          .where("ownerUserId", "=", ownerUserId)
+          .where("id", "in", ids)
+          .execute()
+      ).map((row) => ({ ...row, entityType, entityId: row.id })),
+    ),
+  );
+  // Naming a stopped item makes the journal refuse the move and say why.
+  return [...guarded.flat(), ...stopped].map(
+    ({ entityType, entityId, storageRevision }) => ({
       entityType,
-      entityId: row.id,
-      preRevision: row.storageRevision,
-      postRevision: row.storageRevision,
-    });
-  };
-  for (const file of files) add("file", file);
-  for (const folder of folders) add("folder", folder);
-  return [...entities.values()];
+      entityId,
+      preRevision: storageRevision,
+      postRevision: storageRevision,
+    }),
+  );
 };
 
 /**
