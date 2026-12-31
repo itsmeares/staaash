@@ -234,6 +234,56 @@ const failClaimsFor = async (mutationId: string) => {
   };
 };
 
+it("refuses a folder that holds something the owner still has to review", async () => {
+  const owner = await createOwner();
+  const outer = await createFolder(owner, owner.rootId, "Outer");
+  const inner = await createFolder(owner, outer.id, "Inner");
+  const quiet = await createFolder(owner, owner.rootId, "Quiet");
+  const target = await createFolder(owner, owner.rootId, "Target");
+  for (const name of ["Outer/Inner", "Quiet", "Target"])
+    await mkdir(getStoragePath(`files/${owner.id}/${name}`), {
+      recursive: true,
+    });
+  const stopped = await prepareStorageMutation({
+    kind: "folder_rename",
+    ownerUserId: owner.id,
+    intentJson: { version: 1, metadataOperations: [] },
+    entities: [
+      {
+        entityType: "folder",
+        entityId: inner.id,
+        preRevision: 0,
+        postRevision: 1,
+      },
+    ],
+    readStorageKeys: [`files/${owner.id}/Outer/Inner`],
+    steps: [],
+  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ status: "recovery_required" })
+    .where("id", "=", stopped.mutation.id)
+    .execute();
+  const move = (id: string) =>
+    startBatchMove({
+      access: { lockedOpen: false, browser: true },
+      ownerUserId: owner.id,
+      idempotencyKey: randomUUID(),
+      request: {
+        destinationFolderId: target.id,
+        items: [{ id, kind: "folder" }],
+        source: "direct",
+      },
+    });
+
+  await expect(move(outer.id)).rejects.toMatchObject({
+    code: "STORAGE_RECOVERY_REQUIRED",
+  });
+  await expect(move(quiet.id)).resolves.toMatchObject({
+    operation: { status: "queued" },
+  });
+});
+
 it("gives up on a move that can never start and frees its items", async () => {
   const { id: userId, rootId } = await createOwner();
   const folder = await db
