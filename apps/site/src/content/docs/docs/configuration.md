@@ -17,7 +17,7 @@ The folder that holds everyone's files. Default: `./library`.
 
 To move it later, run `docker compose down`, move the folder, change this line and start again.
 
-<mark>Coming in v2.3.1</mark> A hard drive with your files can go to sleep when nobody uses Staaash. Keep the database on another drive for that, because Staaash saves to it every 30 seconds.
+A hard drive with your files can go to sleep when nobody uses Staaash. Keep the database on another drive for that, because Staaash saves to it every 30 seconds.
 
 ### `DB_DATA_LOCATION`
 
