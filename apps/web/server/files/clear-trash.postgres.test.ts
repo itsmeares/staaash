@@ -5,7 +5,7 @@ import {
   claimStorageMutation,
   prepareStorageMutationParent,
 } from "@staaash/db/storage-mutations";
-import { beforeAll, expect, it } from "vite-plus/test";
+import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { getStoragePath } from "../storage";
 import {
@@ -13,6 +13,7 @@ import {
   startClearTrash,
   toClearTrashOperationResponse,
 } from "./clear-trash";
+import { emptyTrash } from "./clear-trash.test-helper";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
 import {
@@ -189,7 +190,20 @@ it("counts items another cleanup deleted before the worker got to them", async (
     .set({ releasedAt: new Date() })
     .where("mutationId", "=", started.operationId)
     .execute();
-  await clearTrash(actor, randomUUID());
+  const hold = (values: { requestHash: string; nextAttemptAt: Date | null }) =>
+    db
+      .updateTable("StorageMutation")
+      .set(values)
+      .where("id", "=", started.operationId)
+      .execute();
+  const { requestHash } = await db
+    .selectFrom("StorageMutation")
+    .select("requestHash")
+    .where("id", "=", started.operationId)
+    .executeTakeFirstOrThrow();
+  await hold({ requestHash: "held", nextAttemptAt: null });
+  await emptyTrash(actor);
+  await hold({ requestHash: requestHash!, nextAttemptAt: new Date(0) });
 
   await runWorkerTrashLane();
 
@@ -204,5 +218,28 @@ it("counts items another cleanup deleted before the worker got to them", async (
   ).toMatchObject({
     status: "succeeded",
     response: { deletedFolderCount: 1, deletedFileCount: 3 },
+  });
+});
+
+it("answers a waiting request once the worker is done", async () => {
+  const { id, rootId } = await createOwner();
+  const actor = { actorUserId: id };
+  const file = await createStoredFile({ id }, rootId, "old.txt");
+  await service.trashFile({ ...actor, fileId: file.id });
+
+  const answer = clearTrash(actor, randomUUID());
+  await vi.waitFor(async () => {
+    await runWorkerTrashLane();
+    expect(
+      await db
+        .selectFrom("File")
+        .where("id", "=", file.id)
+        .select("id")
+        .execute(),
+    ).toEqual([]);
+  });
+
+  await expect(answer).resolves.toMatchObject({
+    result: { deletedFolderCount: 0, deletedFileCount: 1 },
   });
 });

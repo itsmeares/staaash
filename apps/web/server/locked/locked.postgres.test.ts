@@ -16,7 +16,8 @@ import { getRequestSession } from "../auth/guards";
 import { createKey } from "../auth/keys";
 import { authService } from "../auth/service";
 import { signInBrowser } from "../auth/browser-session.test-helper";
-import { clearTrash, startClearTrash } from "../files/clear-trash";
+import { startClearTrash } from "../files/clear-trash";
+import { emptyTrash } from "../files/clear-trash.test-helper";
 import { createFilesService } from "../files/service";
 import type { TrashListing } from "../files/types";
 import { app } from "../http/app";
@@ -725,7 +726,7 @@ it("keeps names out of the change feed when Locked's trash empties", async () =>
   const cursor = await currentStorageChangeCursor(getDb());
 
   const key = randomUUID();
-  await clearTrash(open, key, { locked: true });
+  await emptyTrash(open, key, { locked: true });
   // A closed browser learns nothing from replaying it.
   await expect(
     startClearTrash(actor, key, { locked: true }),

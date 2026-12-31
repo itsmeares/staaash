@@ -10,6 +10,7 @@ import {
   planFilePurge,
   planFolderPurge,
 } from "@staaash/db/trash-purge";
+import { planFileChange } from "@staaash/db/file-change-plan";
 import { planFolderChange } from "@staaash/db/folder-change-plan";
 import { readFolderAncestorIds } from "@staaash/db/folder-tree";
 import {
@@ -602,52 +603,19 @@ const buildBatchFileMovePlan = async ({
         },
       )
     : file.originalName;
-  const targetKey = path.posix.join(destinationKey, name);
-  const checksum = await resolveBatchFileChecksum(storagePaths.filesRoot, file);
-  return {
-    operations: [
-      {
-        action: "update" as const,
-        entityType: "file" as const,
-        entityId: file.id,
-        preRevision: file.storageRevision,
-        data: {
-          folderId: destination.id,
-          storageKey: targetKey,
-          contentChecksum: checksum ?? null,
-          ...(name !== file.originalName ? { originalName: name } : {}),
-        },
-      },
-    ],
-    steps: [
-      {
-        action: "rename" as const,
-        sourceKey: file.storageKey,
-        targetKey,
-        expectedNodeType: "file" as const,
-        expectedSizeBytes: file.sizeBytes,
-        expectedChecksum: checksum,
-      },
-    ],
-    entities: [
-      {
-        entityType: "file" as const,
-        entityId: file.id,
-        preRevision: file.storageRevision,
-        postRevision: file.storageRevision + 1,
-        beforeJson: {
-          folderId: file.folderId,
-          storageKey: file.storageKey,
-          originalName: file.originalName,
-        },
-        afterJson: {
-          folderId: destination.id,
-          storageKey: targetKey,
-          originalName: name,
-        },
-      },
-    ],
-  };
+  return planFileChange({
+    file,
+    content: {
+      sizeBytes: file.sizeBytes,
+      checksum:
+        (await resolveBatchFileChecksum(storagePaths.filesRoot, file)) ?? null,
+    },
+    targetKey: path.posix.join(destinationKey, name),
+    data: {
+      folderId: destination.id,
+      ...(name !== file.originalName ? { originalName: name } : {}),
+    },
+  });
 };
 
 const buildBatchFolderMovePlan = async ({
@@ -692,23 +660,20 @@ const buildBatchFolderMovePlan = async ({
     : folder.name;
   const sourceKey = layout.resolve(folder.id);
   const targetKey = path.posix.join(destinationKey, name);
-  const { metadataOperations, steps, entities, details } =
-    await planFolderChange(getDb(), {
-      filesRoot: storagePaths.filesRoot,
-      folder: { ...folder, ownerUserId: parent.ownerUserId },
-      sourceKey,
-      targetKey,
-      data: {
-        parentId: destination.id,
-        ...(name !== folder.name ? { name } : {}),
-      },
-    });
+  const plan = await planFolderChange(getDb(), {
+    filesRoot: storagePaths.filesRoot,
+    folder: { ...folder, ownerUserId: parent.ownerUserId },
+    sourceKey,
+    targetKey,
+    data: {
+      parentId: destination.id,
+      ...(name !== folder.name ? { name } : {}),
+    },
+  });
   return {
-    operations: metadataOperations,
-    steps,
-    details,
+    ...plan,
     entities: [
-      ...entities,
+      ...plan.entities,
       {
         entityType: "folder" as const,
         entityId: destination.id,
@@ -793,10 +758,7 @@ const runBatchMoveChild = async ({
     kind: expectedKind,
     ownerUserId: parent.ownerUserId,
     idempotencyKey: childKey,
-    metadataOperations: plan.operations,
-    details: "details" in plan ? plan.details : undefined,
-    steps: plan.steps,
-    entities: plan.entities,
+    ...plan,
     storagePaths,
     requestHashPayload,
   });
@@ -993,6 +955,7 @@ const buildClearTrashFolderPlan = async ({
     .selectFrom("Folder")
     .leftJoin("TrashEntry", "TrashEntry.id", "Folder.trashEntryId")
     .select([
+      "Folder.id",
       "Folder.ownerUserId",
       "Folder.deletedAt",
       "Folder.storageRevision",
@@ -1010,26 +973,13 @@ const buildClearTrashFolderPlan = async ({
     !root.storageRootKey
   )
     throw new Error("Clear-trash folder identity changed.");
-  const [folders, files] = await Promise.all([
-    db
-      .selectFrom("Folder")
-      .selectAll()
-      .where("trashEntryId", "=", root.trashEntryId)
-      .execute(),
-    db
-      .selectFrom("File")
-      .selectAll()
-      .where("trashEntryId", "=", root.trashEntryId)
-      .execute(),
-  ]);
   const plan = await planFolderPurge({
     filesRoot: storagePaths.filesRoot,
     trashEntry: {
       id: root.trashEntryId,
       storageRootKey: root.storageRootKey,
     },
-    folders,
-    files,
+    folder: root,
     quarantineKey: path.posix.join(
       "tmp",
       "quarantine",
@@ -1037,12 +987,7 @@ const buildClearTrashFolderPlan = async ({
       String(ordinal),
     ),
   });
-  return {
-    replay: null,
-    ...plan,
-    deletedFolderCount: folders.length,
-    deletedFileCount: files.length,
-  };
+  return { replay: null, ...plan };
 };
 
 const runClearTrashChild = async ({
@@ -1095,7 +1040,6 @@ const runClearTrashChild = async ({
     plan.deletedFileCount,
   );
   const child = await runWorkerStorageMutation({
-    mutationId: `${parent.id}-${ordinal}`,
     parentId: parent.id,
     kind: expectedKind,
     ownerUserId: parent.ownerUserId,
@@ -1248,7 +1192,9 @@ const recoverStorageMutationParentInternal = async ({
           const stays =
             error instanceof TrashItemIdentityChangedError ||
             (error instanceof StorageMutationRejectedError &&
-              error.code === "TRASH_HOLDS_UNKNOWN_FILES");
+              ["TRASH_HOLDS_UNKNOWN_FILES", "STORAGE_ITEM_CHANGED"].includes(
+                error.code,
+              ));
           if (!stays) throw error;
           child = { childId: null, result: trashResult(item, "skipped", 0, 0) };
         }

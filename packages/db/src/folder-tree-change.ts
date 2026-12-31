@@ -1,4 +1,6 @@
 import { type Db, sql } from "./client";
+import { findFileVersions } from "./file-versions";
+import { findStoredMediaDerivatives } from "./media-derivatives";
 
 /**
  * A folder change that covers everything inside with one note: the disk moves
@@ -14,6 +16,8 @@ export type FolderTreeChange = {
   /** The trash state of the members before the change, and after it. */
   from: { trashEntryId: string | null };
   to: { trashEntryId: string | null; deletedAt: string | null };
+  /** Deletes everything inside for good. `targetKey` is where it waits for it. */
+  deletes?: boolean;
   /** The owner looked at the folder in the new place and said it is this one. */
   accepted?: boolean;
   trashEntry?: {
@@ -129,6 +133,59 @@ export const applyFolderTreeRows = async (
   return moveTreeFiles(tx, tree, limit);
 };
 
+/**
+ * The next files of a folder that is deleted for good, with the previews and
+ * older versions kept for them outside the folder.
+ */
+export const findTreeFilesToDelete = async (
+  client: Db,
+  { from }: FolderTreeChange,
+  limit: number,
+) => {
+  const files = await client
+    .selectFrom("File")
+    .select("id")
+    .where("trashEntryId", "=", from.trashEntryId)
+    .limit(limit)
+    .execute();
+  const fileIds = files.map(({ id }) => id);
+  const kept = await Promise.all([
+    findStoredMediaDerivatives(fileIds),
+    findFileVersions(fileIds),
+  ]);
+  return { fileIds, keptKeys: kept.flat().map((item) => item.storageKey) };
+};
+
+export const deleteTreeFiles = async (tx: Db, fileIds: string[]) => {
+  // First, since the foreign key refuses to orphan them. Previews go along.
+  await tx.deleteFrom("FileVersion").where("fileId", "in", fileIds).execute();
+  const deleted = await tx
+    .deleteFrom("File")
+    .where("id", "in", fileIds)
+    .executeTakeFirst();
+  return Number(deleted.numDeletedRows);
+};
+
+/** Deletes the next folders that hold no other folder; not the top one. */
+export const deleteTreeFolders = async (
+  tx: Db,
+  { folderId, from }: FolderTreeChange,
+  limit: number,
+) => {
+  const deleted = await sql`
+    DELETE FROM "Folder" WHERE id = ANY(ARRAY(
+      SELECT folder.id FROM "Folder" folder
+      WHERE folder."trashEntryId" = ${from.trashEntryId} AND folder.id <> ${folderId}
+        AND NOT EXISTS (
+          SELECT 1 FROM "Folder" child
+          WHERE child."parentId" = folder.id AND child."trashEntryId" = folder."trashEntryId"
+        )
+      LIMIT ${limit}
+    ))
+  `.execute(tx);
+  return Number(deleted.numAffectedRows ?? 0);
+};
+
 export type TreeBlocker = {
   entityId: string;
   mutation: { id: string; kind: string; status: string };
@@ -139,7 +196,7 @@ export const activeFolderTrees = sql`
   SELECT mutation.id, mutation.kind, mutation.status, mutation."ownerUserId",
     mutation."intentJson"->'tree'->>'folderId' AS "folderId"
   FROM "StorageMutation" mutation
-  WHERE mutation.kind IN ('folder_rename', 'folder_move', 'folder_trash', 'folder_restore')
+  WHERE mutation.kind IN ('folder_rename', 'folder_move', 'folder_trash', 'folder_restore', 'folder_purge')
     AND mutation.status IN ('prepared', 'running', 'retrying', 'metadata_committed', 'finalizing', 'recovery_required')
     AND mutation."intentJson" ? 'tree'`;
 

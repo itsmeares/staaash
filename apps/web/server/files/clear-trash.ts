@@ -1,11 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
 
 import { getDb } from "@staaash/db/client";
 import {
   hashStorageMutationRequest,
   assertStorageKeysUnused,
-  claimStorageMutation,
-  completeStorageMutationParent,
 } from "@staaash/db/storage-mutations";
 
 import {
@@ -15,18 +13,12 @@ import {
 import { isLockedClosed } from "@/server/access";
 import { FilesError } from "@/server/files/errors";
 import { operationStatus } from "@/server/files/move-operation";
-import { type ClearTrashParent, filesService } from "@/server/files/service";
+import { filesService } from "@/server/files/service";
 import type {
   ClearTrashOperationResponse,
   FilesActor,
   TrashClearResult,
 } from "@/server/files/types";
-
-type ClearTrashOrderedItems = ClearTrashParent["orderedItems"];
-type ClearTrashPriorChildren = ClearTrashParent["priorChildren"];
-type PreparedClearTrash = Awaited<
-  ReturnType<typeof prepareDurableStorageMutationParent>
->;
 
 // Locked's trash empties on its own, so a replay never mixes the two.
 const clearTrashRequestHash = (locked: boolean) =>
@@ -41,10 +33,7 @@ const assertLockedTrashOpen = (actor: FilesActor, locked: boolean) => {
 
 // Trash from before 1.0 has no folder of its own and cannot be purged. It
 // stays, so it cannot stop the rest of the trash from being emptied.
-const readClearTrashItems = async (
-  actor: FilesActor,
-  locked: boolean,
-): Promise<ClearTrashOrderedItems> => {
+const readClearTrashItems = async (actor: FilesActor, locked: boolean) => {
   const listing = await filesService.listTrashFolders({ ...actor, locked });
   const old = await getDb()
     .selectFrom("TrashEntry")
@@ -74,139 +63,6 @@ const readClearTrashItems = async (
   ];
 };
 
-const readClearTrashPriorChildren = (
-  resultJson: unknown,
-): ClearTrashPriorChildren => {
-  if (
-    !resultJson ||
-    typeof resultJson !== "object" ||
-    !Array.isArray((resultJson as { children?: unknown }).children)
-  ) {
-    return [];
-  }
-  return (resultJson as { children: ClearTrashPriorChildren }).children;
-};
-
-const prepareClearTrash = async ({
-  actor,
-  idempotencyKey,
-  orderedItems,
-  locked,
-}: {
-  actor: FilesActor;
-  idempotencyKey: string;
-  orderedItems: ClearTrashOrderedItems;
-  locked: boolean;
-}) =>
-  prepareDurableStorageMutationParent({
-    kind: "clear_trash",
-    ownerUserId: actor.actorUserId,
-    idempotencyKey,
-    requestHash: clearTrashRequestHash(locked),
-    intentJson: { version: 1, orderedItems },
-  });
-
-class ClearTrashRecoveringError extends Error {
-  readonly status = 503;
-  readonly code = "STORAGE_MUTATION_RECOVERING";
-  readonly details = { mutationKind: "clear_trash" };
-  constructor(readonly mutationId: string) {
-    super("Clear trash is in progress or being recovered.");
-  }
-}
-
-const executePreparedClearTrash = async ({
-  parent,
-  actor,
-  idempotencyKey,
-  orderedItems,
-  locked,
-}: {
-  parent: PreparedClearTrash;
-  actor: FilesActor;
-  idempotencyKey: string;
-  orderedItems: ClearTrashOrderedItems;
-  locked: boolean;
-}) => {
-  if (parent.mutation.status === "succeeded") {
-    return {
-      mutationId: parent.mutation.id,
-      result: parent.mutation.resultJson as Awaited<
-        ReturnType<typeof filesService.clearTrash>
-      >,
-    };
-  }
-  const storedIntent = parent.mutation.intentJson as {
-    orderedItems?: ClearTrashOrderedItems;
-  };
-  const leaseOwner = `web-clear-trash:${randomUUID()}`;
-  const claimedParent = await claimStorageMutation({
-    id: parent.mutation.id,
-    leaseOwner,
-  });
-  if (!claimedParent) throw new ClearTrashRecoveringError(parent.mutation.id);
-  const result = await filesService.clearTrash({
-    ...actor,
-    idempotencyKey,
-    parent: {
-      id: claimedParent.id,
-      leaseOwner,
-      leaseToken: claimedParent.leaseToken,
-      orderedItems: storedIntent.orderedItems ?? orderedItems,
-      priorChildren: readClearTrashPriorChildren(parent.mutation.resultJson),
-    },
-    locked,
-  });
-  await completeStorageMutationParent({
-    parentId: claimedParent.id,
-    leaseOwner,
-    leaseToken: claimedParent.leaseToken,
-    resultJson: result,
-  });
-  return { mutationId: claimedParent.id, result };
-};
-
-/**
- * Empties the trash as one journal parent. A retry with the same key replays
- * the stored result or resumes the unfinished parent.
- */
-export const clearTrash = async (
-  actor: FilesActor,
-  idempotencyKey: string,
-  { locked = false }: { locked?: boolean } = {},
-) => {
-  assertLockedTrashOpen(actor, locked);
-  const replay = await findDurableStorageMutationReplay({
-    kind: "clear_trash",
-    ownerUserId: actor.actorUserId,
-    idempotencyKey,
-    requestHash: clearTrashRequestHash(locked),
-  });
-  if (replay) {
-    return executePreparedClearTrash({
-      parent: { mutation: replay, replayed: true },
-      actor,
-      idempotencyKey,
-      orderedItems: [],
-      locked,
-    });
-  }
-  const orderedItems = await readClearTrashItems(actor, locked);
-  const parent = await prepareClearTrash({
-    actor,
-    idempotencyKey,
-    orderedItems,
-    locked,
-  });
-  return executePreparedClearTrash({
-    parent,
-    actor,
-    idempotencyKey,
-    orderedItems,
-    locked,
-  });
-};
-
 const isTrashClearResult = (value: unknown): value is TrashClearResult =>
   Boolean(
     value &&
@@ -222,7 +78,9 @@ export const toClearTrashOperationResponse = (mutation: {
   resultJson: unknown;
 }): ClearTrashOperationResponse => {
   const status = operationStatus(mutation.status);
-  const doneCount = readClearTrashPriorChildren(mutation.resultJson).length;
+  const children = (mutation.resultJson as { children?: unknown } | null)
+    ?.children;
+  const doneCount = Array.isArray(children) ? children.length : 0;
   // Completion redacts the intent, so a finished run counts its children.
   const intent = mutation.intentJson as { orderedItems?: unknown } | null;
   const progress = {
@@ -313,3 +171,43 @@ export const startClearTrash = async (
   );
   return toClearTrashOperationResponse(parent.mutation);
 };
+
+const FINISH_WAIT_MS = 60_000;
+
+/** Empties the trash and answers when the worker is done. */
+export const clearTrash = async (
+  actor: FilesActor,
+  idempotencyKey: string,
+  options?: { locked?: boolean },
+) => {
+  const deadline = Date.now() + FINISH_WAIT_MS;
+  let operation = await startClearTrash(actor, idempotencyKey, options);
+  while (operation.status !== "succeeded") {
+    if (operation.status === "recovery_required" || Date.now() > deadline)
+      throw new ClearTrashRecoveringError(operation.operationId);
+    await setTimeout(200);
+    operation = toClearTrashOperationResponse(
+      await getDb()
+        .selectFrom("StorageMutation")
+        .select(["id", "status", "intentJson", "resultJson"])
+        .where("id", "=", operation.operationId)
+        .executeTakeFirstOrThrow(),
+    );
+  }
+  return {
+    mutationId: operation.operationId,
+    result: operation.response ?? {
+      deletedFolderCount: 0,
+      deletedFileCount: 0,
+    },
+  };
+};
+
+class ClearTrashRecoveringError extends Error {
+  readonly status = 503;
+  readonly code = "STORAGE_MUTATION_RECOVERING";
+  readonly details = { mutationKind: "clear_trash" };
+  constructor(readonly mutationId: string) {
+    super("Clear trash is in progress or being recovered.");
+  }
+}

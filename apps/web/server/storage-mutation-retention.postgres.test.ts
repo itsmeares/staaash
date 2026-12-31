@@ -14,7 +14,8 @@ import {
   pruneSucceededStorageMutationResults,
 } from "@staaash/db/storage-mutations";
 import { pruneOldRecords } from "../../worker/src/handlers/staging-cleanup.js";
-import { clearTrash, startClearTrash } from "./files/clear-trash";
+import { startClearTrash } from "./files/clear-trash";
+import { emptyTrash } from "./files/clear-trash.test-helper";
 import { createFilesService } from "./files/service";
 import { getStoragePath } from "./storage";
 import { countRows } from "./count-rows.test-helper";
@@ -170,13 +171,13 @@ it("refuses a late repeat of Empty trash instead of deleting newer trash", async
   });
   const key = randomUUID();
   await service.trashFile({ ...actor, fileId: uploadedFiles[0]!.id });
-  await clearTrash(actor, key);
+  await emptyTrash(actor, key);
   await service.trashFile({ ...actor, fileId: uploadedFiles[1]!.id });
   await deleteRecords(id);
 
   const before = await everything(id);
   expect(before.files.map((file) => file.originalName)).toEqual(["new.txt"]);
-  await expect(clearTrash(actor, key)).rejects.toMatchObject(alreadyUsed);
+  await expect(emptyTrash(actor, key)).rejects.toMatchObject(alreadyUsed);
   expect(await everything(id)).toEqual(before);
 
   // Nor does the repeat answer with a newer run that is still going.

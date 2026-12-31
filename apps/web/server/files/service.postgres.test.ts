@@ -22,7 +22,7 @@ import { getStoragePath } from "../storage";
 import type { UploadRequestItem } from "../uploads";
 import { openStoredFile, sendStoredFile } from "./open-stored-file";
 import { filesRepository } from "./repository";
-import { clearTrash } from "./clear-trash";
+import { emptyTrash } from "./clear-trash.test-helper";
 import { createFilesService, filesService } from "./service";
 import { createInstance, createOwner, insert } from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
@@ -464,7 +464,7 @@ it("renames, trashes, restores and empties a folder that holds a lost file", asy
     "lost.txt",
   ]);
   await service.trashFolder(target);
-  await clearTrash(owner.actor, randomUUID());
+  await emptyTrash(owner.actor);
   await expect(fileRow(lost.id)).rejects.toThrow();
   await expect(fileRow(kept.id)).rejects.toThrow();
 });
@@ -876,8 +876,8 @@ it("empties the trash and leaves everything else alone", async () => {
     (await fileRow(loose.id)).storageKey,
   ];
 
-  await expect(clearTrash(owner.actor, randomUUID())).resolves.toMatchObject({
-    result: { deletedFolderCount: 1, deletedFileCount: 2 },
+  await expect(emptyTrash(owner.actor)).resolves.toMatchObject({
+    response: { deletedFolderCount: 1, deletedFileCount: 2 },
   });
 
   await expect(owner.names()).resolves.toEqual(["kept.txt"]);
@@ -902,8 +902,8 @@ it("does not empty items restored, or trashed again, since the person pressed it
   await service.trashFile({ ...owner.actor, fileId: again.id });
 
   vi.spyOn(filesService, "listTrashFolders").mockResolvedValueOnce(pressed);
-  await expect(clearTrash(owner.actor, randomUUID())).resolves.toMatchObject({
-    result: { deletedFolderCount: 0, deletedFileCount: 0 },
+  await expect(emptyTrash(owner.actor)).resolves.toMatchObject({
+    response: { deletedFolderCount: 0, deletedFileCount: 0 },
   });
 
   await expect(owner.names()).resolves.toEqual(["Back"]);

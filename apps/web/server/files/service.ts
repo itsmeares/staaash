@@ -46,8 +46,8 @@ import {
   buildDerivativeInvalidation,
   checksumIfDeterminable,
   planFilePurge,
-  planFolderPurge,
 } from "@staaash/db/trash-purge";
+import { planFileChange } from "@staaash/db/file-change-plan";
 import { planFolderChange } from "@staaash/db/folder-change-plan";
 import { assertUserStorageQuotaAvailable } from "@/server/user-storage";
 import { markContentMissing } from "./content-missing";
@@ -77,7 +77,6 @@ import type {
   FilesListing,
   MoveTarget,
   StoredFile,
-  TrashClearResult,
   TrashFileSummary,
   TrashFolderSummary,
   TrashListing,
@@ -94,7 +93,6 @@ import type {
 } from "@/server/uploads";
 
 import { filesRepository } from "./repository";
-import { assertClearTrashChildReplayIdentity } from "./clear-trash-child";
 import {
   assertStorageProtocolReady,
   runDurableStorageMutation,
@@ -107,11 +105,8 @@ import type {
 } from "@staaash/db/storage-mutations";
 import {
   assertStorageKeysUnused,
-  buildStorageMutationChildRequestHashPayload,
   findStorageMutation,
   findStorageMutationByIdempotencyKey,
-  recordStorageMutationParentChild,
-  renewStorageMutationLease,
   StorageMutationConflictError,
   StorageMutationRejectedError,
   storageMutationRejectionFromResult,
@@ -149,25 +144,6 @@ type DurableRequest = {
   idempotencyKey?: string | null;
   /** A background request is accepted only after its journal is prepared. */
   onStorageMutationPrepared?: (mutationId: string) => void;
-  storageMutationParentId?: string | null;
-};
-
-/** The journal entry an empty-trash runs under, and what it has to delete. */
-export type ClearTrashParent = {
-  id: string;
-  leaseOwner: string;
-  leaseToken: bigint;
-  orderedItems: Array<{
-    kind: "file" | "folder";
-    id: string;
-    deletedAt: string;
-    storageRevision: number;
-    trashEntryId: string | null;
-  }>;
-  priorChildren: Array<{
-    ordinal: number;
-    result: Record<string, unknown>;
-  }>;
 };
 
 type FolderLookupInput = FilesActor &
@@ -1389,109 +1365,6 @@ export const createFilesService = () => {
     return [...folders, ...files].map(({ name }) => name);
   };
 
-  type FileTrashEntryPlan = {
-    id: string;
-    deletedAt: Date;
-    storageRootKey: string;
-    treeManifestDigest?: string | null;
-  };
-
-  const buildDurableFileOperations = ({
-    file,
-    preRevision,
-    effectiveData,
-    trashEntry,
-    deleteTrashEntryId,
-  }: {
-    file: StoredFile;
-    preRevision: number;
-    effectiveData: Record<string, unknown>;
-    trashEntry?: FileTrashEntryPlan;
-    deleteTrashEntryId?: string | null;
-  }): StorageMetadataOperation[] => {
-    const operations: StorageMetadataOperation[] = [];
-    if (trashEntry) {
-      operations.push({
-        action: "create_trash_entry",
-        data: {
-          id: trashEntry.id,
-          ownerUserId: file.ownerUserId,
-          rootKind: "file",
-          rootEntityId: file.id,
-          deletedAt: trashEntry.deletedAt.toISOString(),
-          storageRootKey: trashEntry.storageRootKey,
-          treeManifestDigest: trashEntry.treeManifestDigest ?? null,
-          layoutVersion: "isolated",
-          locked: file.locked,
-        },
-      });
-    }
-    operations.push({
-      action: "update",
-      entityType: "file",
-      entityId: file.id,
-      preRevision,
-      data: toMetadataJson(effectiveData),
-    });
-    if (deleteTrashEntryId) {
-      operations.push({
-        action: "delete_trash_entry",
-        entityId: deleteTrashEntryId,
-      });
-    }
-    return operations;
-  };
-
-  const buildDurableFileSteps = ({
-    file,
-    toStorageKey,
-    content,
-  }: {
-    file: StoredFile;
-    toStorageKey: string;
-    content: StoredContent | null;
-  }): StorageMutationStepInput[] =>
-    !content || file.storageKey === toStorageKey
-      ? []
-      : [
-          {
-            action: "rename",
-            sourceKey: file.storageKey,
-            targetKey: toStorageKey,
-            expectedNodeType: "file",
-            expectedSizeBytes: content.sizeBytes,
-            expectedChecksum: content.checksum,
-          },
-        ];
-
-  const buildDurableFileEntity = ({
-    file,
-    preRevision,
-    effectiveData,
-    toStorageKey,
-  }: {
-    file: StoredFile;
-    preRevision: number;
-    effectiveData: Record<string, unknown>;
-    toStorageKey: string;
-  }): StorageMutationEntityInput => ({
-    entityType: "file",
-    entityId: file.id,
-    preRevision,
-    postRevision: preRevision + 1,
-    beforeJson: toMetadataJson({
-      storageKey: file.storageKey,
-      name: file.name,
-      folderId: file.folderId,
-      deletedAt: file.deletedAt?.toISOString() ?? null,
-      trashEntryId: file.trashEntryId ?? null,
-    }),
-    afterJson: toMetadataJson({
-      ...effectiveData,
-      storageKey: toStorageKey,
-    }),
-  });
-
   const resolveDurableFileFingerprint = async (file: StoredFile) =>
     file.contentChecksum ??
     (await fingerprintFileIfDeterminable(file.storageKey)) ??
@@ -1510,85 +1383,33 @@ export const createFilesService = () => {
     throw new FilesError("FILE_CONTENT_MISSING");
   };
 
-  const includeCapturedChecksum = ({
-    file,
-    data,
-    expectedChecksum,
-  }: {
-    file: StoredFile;
-    data: Record<string, unknown>;
-    expectedChecksum: string | null;
-  }) => {
-    if (
-      file.contentChecksum ||
-      !expectedChecksum ||
-      file.storageStatus === "missing"
-    )
-      return data;
-    return { ...data, contentChecksum: expectedChecksum };
-  };
-
   const durablyUpdateFile = async ({
-    kind,
     file,
-    toStorageKey,
+    targetKey,
     data,
     trashEntry,
-    deleteTrashEntryId,
-    idempotencyKey,
-    parentId,
-    requestHashPayload,
-    resultJson,
     guardEntities = [],
-  }: {
+    ...request
+  }: Omit<Parameters<typeof planFileChange>[0], "file" | "content"> & {
     kind: StorageMutationKind;
     file: StoredFile;
-    toStorageKey: string;
-    data: Record<string, unknown>;
-    trashEntry?: FileTrashEntryPlan;
-    deleteTrashEntryId?: string | null;
     idempotencyKey?: string | null;
-    parentId?: string | null;
     requestHashPayload?: unknown;
     resultJson?: JsonValue;
     guardEntities?: StorageMutationEntityInput[];
   }): Promise<StoredFile> => {
-    const preRevision = file.storageRevision ?? 0;
-    const content = await requireStoredContent(file);
-    const effectiveData = includeCapturedChecksum({
-      file,
+    const { entities, ...plan } = planFileChange({
+      file: { ...file, originalName: file.name },
+      content: await requireStoredContent(file),
+      targetKey,
       data,
-      expectedChecksum: content?.checksum ?? null,
+      trashEntry,
     });
     await runDurableStorageMutation({
-      kind,
+      ...request,
       ownerUserId: file.ownerUserId,
-      idempotencyKey,
-      parentId,
-      requestHashPayload,
-      resultJson,
-      metadataOperations: buildDurableFileOperations({
-        file,
-        preRevision,
-        effectiveData,
-        trashEntry,
-        deleteTrashEntryId,
-      }),
-      steps: buildDurableFileSteps({
-        file,
-        toStorageKey,
-        content,
-      }),
-      entities: [
-        buildDurableFileEntity({
-          file,
-          preRevision,
-          effectiveData,
-          toStorageKey,
-        }),
-        ...guardEntities,
-      ],
-      details: { entityType: "file", entityId: file.id },
+      ...plan,
+      entities: [...entities, ...guardEntities],
     });
     const updated = await filesRepository.findFileById(file.id, {
       includeMissing: true,
@@ -2226,384 +2047,6 @@ export const createFilesService = () => {
     });
   };
 
-  const durableFolderPurgeRequestHash = (
-    currentFolder: FolderSummary,
-    parentId?: string | null,
-  ) =>
-    parentId
-      ? buildStorageMutationChildRequestHashPayload({
-          operation: "clear_trash",
-          item: { id: currentFolder.id, kind: "folder" },
-        })
-      : { kind: "folder_purge", folderId: currentFolder.id };
-
-  const purgeDurableFolderTree = async ({
-    folder,
-    idempotencyKey,
-    parentId,
-  }: {
-    folder: FolderSummary;
-    idempotencyKey?: string | null;
-    parentId?: string | null;
-  }) => {
-    await assertStorageProtocolReady();
-    const currentFolder = await filesRepository.findFolderById(folder.id);
-    if (!currentFolder || !currentFolder.deletedAt) {
-      return { deletedFolderCount: 0, deletedFileCount: 0 };
-    }
-    if (!currentFolder.trashEntryId) {
-      throw new Error("Folder trash identity requires recovery.");
-    }
-    const trashEntry = await getDb()
-      .selectFrom("TrashEntry")
-      .select("storageRootKey")
-      .where("id", "=", currentFolder.trashEntryId)
-      .executeTakeFirst();
-    if (!trashEntry?.storageRootKey) {
-      throw new Error("Folder trash identity requires recovery.");
-    }
-    const descendants = (
-      await collectDescendants({
-        ownerUserId: currentFolder.ownerUserId,
-        folderId: currentFolder.id,
-      })
-    ).filter((item) => item.trashEntryId === currentFolder.trashEntryId);
-    const folderIds = new Set([
-      currentFolder.id,
-      ...descendants.map((item) => item.id),
-    ]);
-    const files = (
-      await collectFilesInFolders({
-        ownerUserId: currentFolder.ownerUserId,
-        folderIds,
-      })
-    ).filter((item) => item.trashEntryId === currentFolder.trashEntryId);
-    const plan = await planFolderPurge({
-      filesRoot: getStorageRoot(),
-      trashEntry: {
-        id: currentFolder.trashEntryId,
-        storageRootKey: trashEntry.storageRootKey,
-      },
-      folders: [currentFolder, ...descendants],
-      files,
-      quarantineKey: path.posix.join(
-        "tmp",
-        "quarantine",
-        randomUUID(),
-        currentFolder.name,
-      ),
-    });
-    const counts = {
-      deletedFolderCount: 1 + descendants.length,
-      deletedFileCount: files.length,
-    };
-    await runDurableStorageMutation({
-      kind: "folder_purge",
-      ownerUserId: currentFolder.ownerUserId,
-      idempotencyKey,
-      parentId,
-      requestHashPayload: durableFolderPurgeRequestHash(
-        currentFolder,
-        parentId,
-      ),
-      metadataOperations: plan.operations,
-      details: plan.details,
-      steps: plan.steps,
-      entities: plan.entities,
-      resultJson: counts,
-    });
-    return counts;
-  };
-
-  type ClearTrashPlannedItem = ClearTrashParent["orderedItems"][number];
-  type ClearTrashChildResult = Record<string, unknown> & {
-    deletedFolderCount?: number;
-    deletedFileCount?: number;
-  };
-  const clearTrashCounts = (
-    result: ClearTrashChildResult,
-    planned: ClearTrashPlannedItem,
-  ) => ({
-    deletedFolderCount: Number(result.deletedFolderCount ?? 0),
-    deletedFileCount: Number(
-      result.deletedFileCount ?? (planned.kind === "file" ? 1 : 0),
-    ),
-  });
-
-  const skippedClearTrashItem = (planned: ClearTrashPlannedItem) => ({
-    kind: planned.kind,
-    id: planned.id,
-    status: "skipped",
-    deletedFolderCount: 0,
-    deletedFileCount: 0,
-  });
-
-  const clearTrashIdentityMatches = (
-    planned: ClearTrashPlannedItem,
-    current: {
-      deletedAt: Date | null;
-      storageRevision?: number;
-      trashEntryId?: string | null;
-    },
-  ) =>
-    current.deletedAt?.toISOString() === planned.deletedAt &&
-    (current.storageRevision ?? 0) === planned.storageRevision &&
-    (current.trashEntryId ?? null) === planned.trashEntryId;
-
-  const isCanonicalIsoDate = (value: string) => {
-    const timestamp = Date.parse(value);
-    return (
-      Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value
-    );
-  };
-
-  const isValidClearTrashKind = (kind: string) =>
-    kind === "file" || kind === "folder";
-
-  const isValidStorageRevision = (revision: number) =>
-    Number.isSafeInteger(revision) && revision >= 0;
-
-  const isValidTrashEntryId = (trashEntryId: string | null) =>
-    trashEntryId === null || trashEntryId.length > 0;
-
-  const isValidClearTrashItem = (item: ClearTrashPlannedItem) =>
-    item.id.length > 0 &&
-    isValidClearTrashKind(item.kind) &&
-    isCanonicalIsoDate(item.deletedAt) &&
-    isValidStorageRevision(item.storageRevision) &&
-    isValidTrashEntryId(item.trashEntryId);
-
-  const assertClearTrashPlan = (items: ClearTrashPlannedItem[]) => {
-    for (const item of items) {
-      if (!isValidClearTrashItem(item)) {
-        throw new StorageMutationConflictError("STORAGE_RECOVERY_REQUIRED");
-      }
-    }
-  };
-
-  const recordClearTrashChild = async ({
-    parent,
-    childId,
-    ordinal,
-    result,
-  }: {
-    parent: ClearTrashParent;
-    childId: string | null;
-    ordinal: number;
-    result: Record<string, unknown>;
-  }) =>
-    recordStorageMutationParentChild({
-      parentId: parent.id,
-      childId,
-      ordinal,
-      result: toMetadataJson(result),
-      leaseOwner: parent.leaseOwner,
-      leaseToken: parent.leaseToken,
-    });
-
-  // Replay checks for one clear-trash child, one per stored outcome.
-  // fallow-ignore-next-line complexity
-  const completedClearTrashChild = async ({
-    childKey,
-    planned,
-    ordinal,
-    parent,
-    actorUserId,
-  }: {
-    childKey: string;
-    planned: ClearTrashPlannedItem;
-    ordinal: number;
-    parent: ClearTrashParent;
-    actorUserId: string;
-  }): Promise<ClearTrashChildResult | null> => {
-    const child = await getDb()
-      .selectFrom("StorageMutation")
-      .select([
-        "id",
-        "parentId",
-        "kind",
-        "ownerUserId",
-        "requestHash",
-        "status",
-        "resultJson",
-      ])
-      .where("idempotencyKey", "=", childKey)
-      .executeTakeFirst();
-    if (!child) return null;
-    const expectedKind =
-      planned.kind === "file" ? "file_purge" : "folder_purge";
-    const requestHash = hashStorageMutationRequest(
-      buildStorageMutationChildRequestHashPayload({
-        operation: "clear_trash",
-        item: { id: planned.id, kind: planned.kind },
-      }),
-    );
-    assertClearTrashChildReplayIdentity({
-      child,
-      parentId: parent.id,
-      ownerUserId: actorUserId,
-      expectedKind,
-      requestHash,
-    });
-    if (child.status !== "succeeded") return null;
-    const durableCounts =
-      child.resultJson &&
-      typeof child.resultJson === "object" &&
-      !Array.isArray(child.resultJson)
-        ? (child.resultJson as ClearTrashChildResult)
-        : {};
-    const counts = clearTrashCounts(durableCounts, planned);
-    const result = {
-      kind: planned.kind,
-      id: planned.id,
-      status: "purged",
-      ...counts,
-    };
-    await recordClearTrashChild({
-      parent,
-      childId: child.id,
-      ordinal,
-      result,
-    });
-    return result;
-  };
-
-  const purgeClearTrashItem = async ({
-    planned,
-    currentFiles,
-    currentFolders,
-    actor,
-    childKey,
-    parentId,
-    deleteFile,
-  }: {
-    planned: ClearTrashPlannedItem;
-    currentFiles: Map<string, TrashListing["files"][number]>;
-    currentFolders: Map<string, TrashListing["items"][number]>;
-    actor: FilesActor;
-    childKey: string;
-    parentId: string;
-    deleteFile(input: FileLookupInput): Promise<FileMutationResult>;
-  }): Promise<ClearTrashChildResult> => {
-    if (planned.kind === "file") {
-      const item = currentFiles.get(planned.id);
-      if (!item || !clearTrashIdentityMatches(planned, item.file)) {
-        return skippedClearTrashItem(planned);
-      }
-      await deleteFile({
-        ...actor,
-        fileId: item.file.id,
-        idempotencyKey: childKey,
-        storageMutationParentId: parentId,
-      });
-      return {
-        kind: "file",
-        id: item.file.id,
-        status: "purged",
-        deletedFileCount: 1,
-        deletedFolderCount: 0,
-      };
-    }
-    const item = currentFolders.get(planned.id);
-    if (!item || !clearTrashIdentityMatches(planned, item.folder)) {
-      return skippedClearTrashItem(planned);
-    }
-    const counts = await purgeDurableFolderTree({
-      folder: item.folder,
-      idempotencyKey: childKey,
-      parentId,
-    }).catch((error) => {
-      if (error?.code === "TRASH_HOLDS_UNKNOWN_FILES") return null;
-      throw error;
-    });
-    if (!counts) return skippedClearTrashItem(planned);
-    return {
-      kind: "folder",
-      id: item.folder.id,
-      status: "purged",
-      ...counts,
-    };
-  };
-
-  // Walks the children in order and records each outcome durably.
-  // fallow-ignore-next-line complexity
-  const runClearTrashChildren = async ({
-    parent,
-    idempotencyKey,
-    currentFiles,
-    currentFolders,
-    actor,
-    deleteFile,
-  }: {
-    parent: ClearTrashParent;
-    idempotencyKey: string;
-    currentFiles: Map<string, TrashListing["files"][number]>;
-    currentFolders: Map<string, TrashListing["items"][number]>;
-    actor: FilesActor;
-    deleteFile(input: FileLookupInput): Promise<FileMutationResult>;
-  }): Promise<TrashClearResult> => {
-    assertClearTrashPlan(parent.orderedItems);
-    const priorChildren = new Map(
-      parent.priorChildren.map((child) => [child.ordinal, child.result]),
-    );
-    let deletedFolderCount = 0;
-    let deletedFileCount = 0;
-    const addResult = (
-      result: ClearTrashChildResult,
-      planned: ClearTrashPlannedItem,
-    ) => {
-      const counts = clearTrashCounts(result, planned);
-      deletedFolderCount += counts.deletedFolderCount;
-      deletedFileCount += counts.deletedFileCount;
-    };
-    for (const [ordinal, planned] of parent.orderedItems.entries()) {
-      await renewStorageMutationLease({
-        id: parent.id,
-        leaseOwner: parent.leaseOwner,
-        leaseToken: parent.leaseToken,
-      });
-      const prior = priorChildren.get(ordinal);
-      if (prior) {
-        addResult(prior, planned);
-        continue;
-      }
-      const childKey = `${idempotencyKey}:${ordinal}`;
-      const completed = await completedClearTrashChild({
-        childKey,
-        planned,
-        ordinal,
-        parent,
-        actorUserId: actor.actorUserId,
-      });
-      if (completed) {
-        addResult(completed, planned);
-        continue;
-      }
-      const result = await purgeClearTrashItem({
-        planned,
-        currentFiles,
-        currentFolders,
-        actor,
-        childKey,
-        parentId: parent.id,
-        deleteFile,
-      });
-      addResult(result, planned);
-      const child = await getDb()
-        .selectFrom("StorageMutation")
-        .select("id")
-        .where("idempotencyKey", "=", childKey)
-        .executeTakeFirst();
-      await recordClearTrashChild({
-        parent,
-        childId: child?.id ?? null,
-        ordinal,
-        result,
-      });
-    }
-    return { deletedFolderCount, deletedFileCount };
-  };
-
   return {
     /**
      * Color and icon are metadata only: nothing on disk changes, so they are
@@ -2916,41 +2359,6 @@ export const createFilesService = () => {
       };
     },
 
-    async clearTrash({
-      actorUserId,
-      lockedOpen,
-      idempotencyKey,
-      parent,
-      locked,
-    }: FilesActor & {
-      idempotencyKey: string;
-      parent: ClearTrashParent;
-      locked: boolean;
-    }): Promise<TrashClearResult> {
-      await assertStorageProtocolReady();
-      const listing = await this.listTrashFolders({
-        actorUserId,
-        lockedOpen,
-        locked,
-      });
-
-      const currentFiles = new Map(
-        listing.files.map((item) => [item.file.id, item]),
-      );
-      const currentFolders = new Map(
-        listing.items.map((item) => [item.folder.id, item]),
-      );
-
-      return runClearTrashChildren({
-        parent,
-        idempotencyKey,
-        currentFiles,
-        currentFolders,
-        actor: { actorUserId, lockedOpen },
-        deleteFile: (input) => this.deleteFile(input),
-      });
-    },
-
     // Durable create keeps validation, intent, and replay ordering explicit.
     // fallow-ignore-next-line complexity
     async createFolder({
@@ -3211,21 +2619,14 @@ export const createFilesService = () => {
       folderId,
       destinationFolderId,
       idempotencyKey,
-      storageMutationParentId,
       onStorageMutationPrepared,
     }: MoveFolderInput): Promise<FolderMutationResult> {
       await assertStorageProtocolReady();
-      const requestHashPayload = storageMutationParentId
-        ? buildStorageMutationChildRequestHashPayload({
-            operation: "batch_move",
-            item: { id: folderId, kind: "folder" },
-            destinationFolderId: destinationFolderId ?? undefined,
-          })
-        : {
-            kind: "folder_move" as const,
-            folderId,
-            destinationFolderId: destinationFolderId ?? null,
-          };
+      const requestHashPayload = {
+        kind: "folder_move",
+        folderId,
+        destinationFolderId: destinationFolderId ?? null,
+      };
       const replay = await findDirectMutationReplay({
         actorUserId,
         lockedOpen,
@@ -3284,7 +2685,6 @@ export const createFilesService = () => {
         kind: "folder_move",
         onPrepared: onStorageMutationPrepared,
         idempotencyKey,
-        parentId: storageMutationParentId,
         requestHashPayload,
         resultJson: serializeFolderMutationResult({
           folder: {
@@ -3470,7 +2870,6 @@ export const createFilesService = () => {
       ifRevision,
       fileId,
       idempotencyKey,
-      storageMutationParentId,
       name,
     }: RenameFileInput): Promise<FileMutationResult> {
       await assertStorageProtocolReady();
@@ -3519,13 +2918,11 @@ export const createFilesService = () => {
       const durableRename = await durablyUpdateFile({
         kind: "file_rename",
         idempotencyKey,
-        parentId: storageMutationParentId,
         requestHashPayload,
         file,
-        toStorageKey: nextStorageKey,
+        targetKey: nextStorageKey,
         data: {
           originalName: normalizedName,
-          storageKey: nextStorageKey,
         },
       });
       return { file: toFileSummary(durableRename) };
@@ -3538,20 +2935,13 @@ export const createFilesService = () => {
       fileId,
       destinationFolderId,
       idempotencyKey,
-      storageMutationParentId,
     }: MoveFileInput): Promise<FileMutationResult> {
       await assertStorageProtocolReady();
-      const requestHashPayload = storageMutationParentId
-        ? buildStorageMutationChildRequestHashPayload({
-            operation: "batch_move",
-            item: { id: fileId, kind: "file" },
-            destinationFolderId: destinationFolderId ?? undefined,
-          })
-        : {
-            kind: "file_move" as const,
-            fileId,
-            destinationFolderId: destinationFolderId ?? null,
-          };
+      const requestHashPayload = {
+        kind: "file_move",
+        fileId,
+        destinationFolderId: destinationFolderId ?? null,
+      };
       const replay = await findDirectMutationReplay({
         actorUserId,
         lockedOpen,
@@ -3603,14 +2993,12 @@ export const createFilesService = () => {
       const durableMove = await durablyUpdateFile({
         kind: "file_move",
         idempotencyKey,
-        parentId: storageMutationParentId,
         requestHashPayload,
         file,
         guardEntities: [folderGuardEntity(destinationFolder)],
-        toStorageKey: nextStorageKey,
+        targetKey: nextStorageKey,
         data: {
           folderId: destinationFolder.id,
-          storageKey: nextStorageKey,
         },
       });
       return { file: toFileSummary(durableMove) };
@@ -3659,16 +3047,14 @@ export const createFilesService = () => {
         idempotencyKey,
         requestHashPayload,
         file,
-        toStorageKey: trashedStorageKey,
+        targetKey: trashedStorageKey,
         data: {
           deletedAt: deletedAt.toISOString(),
-          storageKey: trashedStorageKey,
           trashEntryId,
         },
         trashEntry: {
           id: trashEntryId,
           deletedAt,
-          storageRootKey: trashedStorageKey,
         },
       });
       return { file: toFileSummary(durableTrash) };
@@ -4315,14 +3701,12 @@ export const createFilesService = () => {
           response: { restoredTo: restoreLocation },
         }),
         file,
-        toStorageKey: restoredStorageKey,
+        targetKey: restoredStorageKey,
         data: {
           deletedAt: null,
           folderId: restoreLocation.folderId,
-          storageKey: restoredStorageKey,
           trashEntryId: null,
         },
-        deleteTrashEntryId: file.trashEntryId,
         guardEntities: restoreGuard(restoreLocation, folderMap),
       });
       return {
@@ -4338,15 +3722,9 @@ export const createFilesService = () => {
       lockedOpen,
       fileId,
       idempotencyKey,
-      storageMutationParentId,
     }: FileLookupInput): Promise<FileMutationResult> {
       await assertStorageProtocolReady();
-      const requestHashPayload = storageMutationParentId
-        ? buildStorageMutationChildRequestHashPayload({
-            operation: "clear_trash",
-            item: { id: fileId, kind: "file" },
-          })
-        : { kind: "file_purge" as const, fileId };
+      const requestHashPayload = { kind: "file_purge", fileId };
       const replay = await findDirectMutationReplay({
         actorUserId,
         lockedOpen,
@@ -4384,7 +3762,6 @@ export const createFilesService = () => {
         kind: "file_purge",
         ownerUserId: file.ownerUserId,
         idempotencyKey,
-        parentId: storageMutationParentId,
         requestHashPayload,
         metadataOperations: plan.operations,
         steps: plan.steps,

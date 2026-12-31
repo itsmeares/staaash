@@ -805,7 +805,7 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
     const report = await inspectStorageNode(context.filesRoot, key, step);
     // The note says nothing about the files inside, so the folder it moves is
     // the one that holds files the drive knows.
-    return tree && report.state === "directory"
+    return tree && !tree.deletes && report.state === "directory"
       ? {
           ...report,
           matches: await holdsTreeFiles(context.filesRoot, tree, key),
@@ -896,7 +896,8 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
       { ...withPlaces, group: "changed" },
       fits(report)
         ? {
-            ...(refreshable
+            // What was added to a folder on its way out is never deleted.
+            ...(refreshable && !tree?.deletes
               ? {
                   keep: {
                     obstacles: [],
@@ -2281,6 +2282,7 @@ class StorageReviewChangedError extends Error {}
 /** For an Undo: it still covers everything inside, but moves no row. */
 const treeThatStays = ({
   trashEntry: _entry,
+  deletes: _deletes,
   ...tree
 }: FolderTreeChange): FolderTreeChange => ({
   ...tree,

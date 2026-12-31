@@ -2604,9 +2604,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ],
     });
 
-    await expect(execute(prepared.mutation)).rejects.toBeInstanceOf(
-      StorageMutationAmbiguityError,
-    );
+    await expect(execute(prepared.mutation)).rejects.toMatchObject({
+      code: "STORAGE_ITEM_CHANGED",
+    });
     await expect(
       readFile(path.join(trashPath, "added-later.bin"), "utf8"),
     ).resolves.toBe("private");
@@ -2992,9 +2992,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ],
       });
 
-      await expect(execute(prepared.mutation)).rejects.toBeInstanceOf(
-        StorageMutationAmbiguityError,
-      );
+      await expect(execute(prepared.mutation)).rejects.toMatchObject({
+        code: "STORAGE_ITEM_CHANGED",
+      });
       await expect(
         readFile(path.join(trashPath, "added-later.bin"), "utf8"),
       ).resolves.toBe("private");
