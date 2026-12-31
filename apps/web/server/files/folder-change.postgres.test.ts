@@ -17,6 +17,7 @@ import {
 } from "@staaash/db/storage-review";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 
+import { handleFileVersionRetention } from "../../../worker/src/handlers/file-version-retention.js";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 import {
@@ -626,6 +627,43 @@ it("finishes deleting a folder for good wherever it stops", async () => {
     ]),
   );
 }, 60_000);
+
+it("keeps the clean-up of old versions away from a folder that is being deleted for good", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder, file } = await seedSmall(owner, "Old");
+  await keepBeside(owner, file.id);
+  await sql`UPDATE "FileVersion" SET "createdAt" = '2020-01-01' WHERE "fileId" = ${file.id}`.execute(
+    db,
+  );
+  await service.trashFolder({ ...owner.actor, folderId: folder.id });
+  const cleanUps: Promise<unknown>[] = [];
+  faults.boundary = async (boundary) => {
+    if (boundary !== "filesystem_step_applied" || cleanUps.length) return;
+    cleanUps.push(
+      handleFileVersionRetention(
+        { createdAt: new Date() } as Parameters<
+          typeof handleFileVersionRetention
+        >[0],
+        getWorkerStoragePaths(),
+        { signal: AbortSignal.timeout(1_000) },
+      ).catch(() => "try again"),
+    );
+    await cleanUps[0];
+  };
+  await emptyTrash(owner.actor);
+  faults.boundary = undefined;
+
+  expect(await Promise.all(cleanUps)).toEqual(["try again"]);
+  expect(await filesOf(owner)).toEqual([]);
+  expect(
+    await db
+      .selectFrom("StorageMutation")
+      .select(["kind", "status"])
+      .where("ownerUserId", "=", owner.id)
+      .where("status", "!=", "succeeded")
+      .execute(),
+  ).toEqual([]);
+});
 
 it("never takes a delete for good back once kept bytes are gone", async () => {
   const owner = await createOnboardedOwner();

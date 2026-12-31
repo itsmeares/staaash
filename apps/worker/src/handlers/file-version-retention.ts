@@ -2,6 +2,7 @@ import { getDb, sql } from "@staaash/db/client";
 import {
   buildFileVersionPurge,
   DEFAULT_FILE_VERSION_RETENTION_DAYS,
+  findTrashedFileKeys,
   MAX_FILE_VERSIONS_PER_FILE,
 } from "@staaash/db/file-versions";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
@@ -153,6 +154,9 @@ export const handleFileVersionRetention = async (
         metadataOperations: purge.operations,
         steps: purge.steps,
         entities: purge.entities,
+        readStorageKeys: await findTrashedFileKeys(
+          versions.map((version) => version.fileId),
+        ),
       });
       deleted += versions.length;
     }

@@ -242,7 +242,10 @@ it("gives a retried prepare the folders its first try made", async () => {
   // The owner deletes it for good before the visitor's last retry.
   const actor = { actorUserId: owner.id };
   await filesService.trashFolder({ ...actor, folderId: sent[1]!.id });
-  await emptyTrash(actor);
+  await expect(emptyTrash(actor)).resolves.toMatchObject({
+    status: "succeeded",
+    response: { deletedFolderCount: 2 },
+  });
   expect(await prepareWith("lost-reply")).toHaveLength(2);
 });
 

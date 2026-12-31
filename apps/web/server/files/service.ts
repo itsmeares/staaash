@@ -41,6 +41,7 @@ import {
   buildFileVersionPurge,
   buildFileVersionStorageKey,
   findFileVersions,
+  findTrashedFileKeys,
 } from "@staaash/db/file-versions";
 import {
   buildDerivativeInvalidation,
@@ -3527,6 +3528,7 @@ export const createFilesService = () => {
         metadataOperations: purge.operations,
         steps: purge.steps,
         entities: purge.entities,
+        readStorageKeys: await findTrashedFileKeys([file.id]),
       });
       return { deletedVersionId: version.id };
     },
@@ -3631,6 +3633,9 @@ export const createFilesService = () => {
           metadataOperations: purge.operations,
           steps: purge.steps,
           entities: purge.entities,
+          readStorageKeys: await findTrashedFileKeys(
+            page.map((version) => version.fileId),
+          ),
         });
         deletedCount += page.length;
       }

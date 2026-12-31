@@ -389,7 +389,9 @@ it("leaves folders trashed before 1.0 and still cleans up the rest", async () =>
   expect(await leftOver()).toEqual(["Old", "a.txt", "later.txt"]);
 
   await service.trashFile({ ...owner.actor, fileId: later.id });
-  await emptyTrash(owner.actor);
+  await expect(emptyTrash(owner.actor)).resolves.toMatchObject({
+    status: "succeeded",
+  });
   expect(await leftOver()).toEqual(["Old", "a.txt"]);
 
   await expect(

@@ -1546,12 +1546,16 @@ const deleteStoredFile = async (filesRoot: string, storageKey: string) => {
   if (state.exists && state.type !== "file") return;
   if (state.exists) await rm(target);
   // Each file has its own folder for previews, so the last one takes it along.
-  if (
-    storageKey.startsWith("derivatives/") &&
-    (await removeArtifactDirectory(path.dirname(target))) === "removed"
-  )
-    return;
-  await sealDeletedName(filesRoot, storageKey, target);
+  const folder = path.dirname(target);
+  const folderState = storageKey.startsWith("derivatives/")
+    ? await removeArtifactDirectory(folder)
+    : "not_empty";
+  if (folderState === "removed") return;
+  await sealDeletedName(
+    filesRoot,
+    storageKey,
+    folderState === "missing" ? folder : target,
+  );
 };
 
 /** Previews and older versions of files that are deleted for good. */
