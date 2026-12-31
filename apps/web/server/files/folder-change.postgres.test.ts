@@ -149,10 +149,15 @@ it("loses no file wherever a folder change stops", async () => {
           boundary as "completed",
         );
       };
-      await change(stopAt).catch(() => undefined);
+      await change(stopAt).catch((error) => {
+        if (step < stopAt) throw error;
+      });
       faults.boundary = undefined;
 
-      expect(await recover(owner)).toMatchObject({ status: "succeeded" });
+      expect(await recover(owner)).toMatchObject({
+        status: "succeeded",
+        kind: name === "moveBack" ? "folder_move" : `folder_${name}`,
+      });
       const rows = await filesOf(owner);
       expect(rows).toHaveLength(files.length);
       const trashed = name === "trash";
@@ -171,6 +176,12 @@ it("loses no file wherever a folder change stops", async () => {
         )
         .execute();
       expect(marked.map((row) => row.trashEntryId)).toEqual([...entries]);
+      const { parentId } = await db
+        .selectFrom("Folder")
+        .select("parentId")
+        .where("id", "=", folder.id)
+        .executeTakeFirstOrThrow();
+      expect(parentId).toBe(name === "move" ? other.id : owner.rootId);
       for (const { storageKey } of rows)
         expect(await exists(storageKey)).toBe(true);
     }
@@ -368,6 +379,34 @@ it.each([
     expect(await exists(`files/${owner.id}/${name}/strange.txt`)).toBe(true);
   },
 );
+
+it("takes the folder in the new place when a file blocks the old one", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder } = await seedSmall(owner, "Work");
+  const change = await stopAfterDiskMove(owner, folder.id, async () => {
+    await writeFile(getStoragePath(`files/${owner.id}/Work`), "in the way");
+    await writeFile(getStoragePath(`files/${owner.id}/Moved/known.txt`), "new");
+  });
+  expect(change.status).toBe("recovery_required");
+  const filesRoot = getStorageRoot();
+  const seen = await refreshStorageReviewInspection({
+    mutationId: change.id,
+    filesRoot,
+  });
+
+  await applyStorageReviewChoice({
+    mutationId: change.id,
+    choice: "finish",
+    seen: seen!.seen,
+    filesRoot,
+    byUserId: owner.id,
+  });
+
+  expect((await recover(owner)).status).toBe("succeeded");
+  expect(
+    await readFile(getStoragePath(`files/${owner.id}/Moved/known.txt`), "utf8"),
+  ).toBe("new");
+});
 
 it("refuses a folder whose file is stored somewhere else", async () => {
   const owner = await createOnboardedOwner();

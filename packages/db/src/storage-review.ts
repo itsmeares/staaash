@@ -931,7 +931,7 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
   // the old one is kept as a copy.
   // Neither place of a folder may hold a known file. Then nothing has moved
   // yet as far as anybody can tell, and the folder in the old place still goes.
-  if (targetMatches || sourceMatches || tree) {
+  if (targetMatches || sourceMatches || (tree && fits(source))) {
     const [itemKey, otherKey, otherReport] = targetMatches
       ? [step.targetKey, step.sourceKey, source]
       : [step.sourceKey, step.targetKey, target];
@@ -968,7 +968,9 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
                   name,
                 ),
               ],
-              rewrite: { type: "refresh", itemKey: step.targetKey },
+              rewrite: tree
+                ? { type: "accept" }
+                : { type: "refresh", itemKey: step.targetKey },
             },
           }
         : {}),
