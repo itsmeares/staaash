@@ -7,6 +7,8 @@ Staaash works well if you want your own files in a browser, on a laptop or a pho
 
 Your files stay normal files in normal folders on your disk, so you can leave whenever you like.
 
+Coming from Google Drive, or choosing between Staaash, Nextcloud and OpenCloud? [See them side by side](/compare/).
+
 ## When to pick something else
 
 | You want                                           | Use                         | Because                                                            |

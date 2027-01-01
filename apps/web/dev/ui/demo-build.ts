@@ -60,18 +60,18 @@ export function demoBuild(): Plugin {
           ].join("\n    "),
         ),
       tags: [
-        // Umami on stats.staaash.org counts visits and heatmaps, only on the
-        // public demo's own domain.
-        ...["script.js", "recorder.js"].map((file) => ({
+        // Umami on stats.staaash.org counts visits, only on the public demo's
+        // own domain.
+        {
           tag: "script",
           attrs: {
-            src: `https://stats.staaash.org/${file}`,
+            src: "https://stats.staaash.org/script.js",
             defer: true,
             "data-website-id": "ea6c5694-5f6c-4062-96ce-b833a9dc7366",
             "data-domains": new URL(siteUrl).hostname,
           },
-          injectTo: "head" as const,
-        })),
+          injectTo: "head",
+        },
         // A deep link into a demo under a sub-path reaches Pages' root 404
         // page, which forwards it here (scripts/ci/demo-pages.mjs). The
         // address goes back before the router reads it.

@@ -9,7 +9,8 @@ Write **Staaash**: one capital S and three a's. Not "Stash", "STAAASH", or
 "staaash".
 
 - **One line:** The drive for your homelab.
-- **Short:** Staaash is a self-hosted file drive with desktop sync.
+- **Short:** Staaash is a free, open-source alternative to Google Drive for your
+  own server.
 - **Longer:** Staaash is a drive you run yourself. Your photos, documents, and
   music live on your own disk, and you reach them from a browser, a desktop app
   that syncs folders, or a share link. It runs from one Docker Compose file with

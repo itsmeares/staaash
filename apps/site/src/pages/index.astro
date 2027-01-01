@@ -15,9 +15,9 @@ import members from "../../../../design/Screenshots/members-phone-dark.jpg";
 import office from "../../../../design/Screenshots/office-dark.jpg";
 import photo from "../../../../design/Screenshots/photo-dark.jpg";
 
-const title = "Staaash, the drive for your homelab";
+const title = "Staaash, a self-hosted Google Drive alternative";
 const description =
-  "A free, open-source file drive you run on your own server. Open your files in the browser, share them with a link, and sync folders with your computer.";
+  "A free, open-source alternative to Google Drive for your own server.";
 
 const extras = [
   {
@@ -278,7 +278,7 @@ const download =
       <h2 id="plain-title" class:list={[h2, "text-center"]}>
         Your files stay plain files
       </h2>
-      <ul class="mt-14 grid gap-12 text-center md:mt-20 md:grid-cols-3 md:gap-10">
+      <ul class="mt-14 grid gap-12 text-center sm:grid-cols-2 md:mt-20 md:gap-x-10 md:gap-y-16 lg:grid-cols-4">
         <li>
           <PixelIcon name="folder" class="mx-auto" />
           <h3 class:list={[heading, "mt-6 text-2xl"]}>Normal folders</h3>
@@ -301,6 +301,13 @@ const download =
           <p class="mt-2 text-balance text-muted-foreground">
             Staaash checks every upload before it shows up in your drive, so you
             never find a broken one later.
+          </p>
+        </li>
+        <li>
+          <PixelIcon name="drive" class="mx-auto" />
+          <h3 class:list={[heading, "mt-6 text-2xl"]}>Stays on your server</h3>
+          <p class="mt-2 text-balance text-muted-foreground">
+            Staaash has no tracking and no central servers collecting your data.
           </p>
         </li>
       </ul>

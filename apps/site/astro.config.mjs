@@ -80,11 +80,12 @@ export default defineConfig({
       },
       sidebar,
       // The guides point people at http://localhost:2113 on purpose, and the
-      // roadmap and the downloads are addresses the checker does not know about.
+      // roadmap, the comparison and the downloads are addresses the checker does
+      // not know about.
       plugins: [
         starlightLinksValidator({
           errorOnLocalLinks: false,
-          exclude: ["/roadmap/", "/download/*"],
+          exclude: ["/roadmap/", "/compare/", "/download/*"],
         }),
       ],
     }),

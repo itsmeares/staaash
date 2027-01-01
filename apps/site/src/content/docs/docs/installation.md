@@ -3,7 +3,14 @@ title: Install Staaash
 description: Set up Staaash with Docker Compose and create the owner account.
 ---
 
-You need a computer with Docker: a Linux server, or a Mac or Windows computer with Docker Desktop. Both Intel/AMD and ARM work. If `docker compose version` prints a number, you're ready.
+## Requirements
+
+- A 64-bit Linux, Mac or Windows computer, Intel/AMD or ARM
+- Docker with Compose, or Docker Desktop on Mac and Windows
+- At least 1 GB of free memory
+- 2 CPU cores, if you want to [search scanned papers](/docs/configuration/#reading-scans)
+
+If `docker compose version` prints a number, Docker is ready.
 
 On Windows there is also [an installer that doesn't need Docker](/docs/windows-server/).
 

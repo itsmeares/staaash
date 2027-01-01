@@ -18,9 +18,10 @@ export const GET: APIRoute = async () => {
   );
   const text = [
     "# Staaash",
-    "> A free, open-source file drive you run on your own server, for one person or a small group. Docker, PostgreSQL and a disk.",
+    "> A free, open-source alternative to Google Drive for your own server. For one person or a small group. Docker, PostgreSQL and a disk.",
     `Every guide below is plain Markdown. All of them in one file: ${site}/llms-full.txt`,
     `Source code: ${links.repo}. Releases: ${links.githubReleases}. What is new in each: ${site}${links.releases} Live demo: ${links.demo}`,
+    `Staaash next to Google Drive, Nextcloud and OpenCloud: ${site}${links.compare}`,
     ...sections,
   ].join("\n\n");
   return new Response(`${text}\n`, { headers: markdownHeaders });
