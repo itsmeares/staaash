@@ -1,0 +1,391 @@
+---
+import { buttonVariants } from "@staaash/ui/components/button";
+import { DriveGlyph } from "@staaash/ui/drive-glyph";
+
+import PixelField from "../components/landing/PixelField.astro";
+import SiteLayout from "../layouts/SiteLayout.astro";
+import { links } from "../links";
+
+const apps = ["Staaash", "Google Drive", "Nextcloud", "OpenCloud"];
+
+const googleTerms = "https://policies.google.com/terms#toc-permission";
+const googleDriveTerms = "https://www.google.com/drive/terms-of-service/";
+const googleAbuse = "https://support.google.com/docs/answer/148505";
+const openCloudBackup =
+  "https://docs.opencloud.eu/docs/admin/maintenance/backup";
+
+// One row per question: what it asks, then the answers in the order of `apps`.
+const rows = [
+  [
+    "Where your files are",
+    "On your disk",
+    "On Google's servers",
+    "On your disk",
+    "On your disk",
+  ],
+  ["Scanned by a company", "No", "Yes", "No", "No"],
+  ["Open source", "Yes", "No", "Yes", "Yes"],
+  [
+    "How much fits",
+    "As much as your disk",
+    "15 GB, then you pay",
+    "As much as your disk",
+    "As much as your disk",
+  ],
+  ["Password on a share link", "Yes", "No", "Yes", "Yes"],
+  [
+    "Edit Word, Excel and PowerPoint",
+    "Built in",
+    "Built in",
+    "With an extra app",
+    "With an extra app",
+  ],
+  [
+    "Search the words inside files",
+    "Built in",
+    "Built in",
+    "With extra apps",
+    "With an extra app",
+  ],
+  [
+    "Single sign-on",
+    "Built in",
+    "Only for work accounts",
+    "With an extra app",
+    "Built in",
+  ],
+  ["On your phone", "Web app on your home screen", "App", "App", "App"],
+];
+
+const wrap = "mx-auto w-full max-w-[73.75rem] px-6";
+const heading =
+  "font-heading font-bold tracking-[-0.025em] text-balance text-foreground";
+const h2 = `${heading} text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.1]`;
+const block =
+  "grid gap-x-16 gap-y-4 border-t border-border py-10 md:grid-cols-[20rem_minmax(0,1fr)] md:py-14";
+const text =
+  "max-w-[38rem] space-y-4 text-[1.0625rem] text-pretty text-muted-foreground";
+const link =
+  "font-medium text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-primary";
+---
+
+<SiteLayout
+  title="Staaash vs Google Drive, Nextcloud and OpenCloud"
+  description="How Staaash compares with Google Drive, Nextcloud and OpenCloud for the files in your homelab."
+>
+  <main>
+    <header class="page-field relative isolate -mt-16 overflow-hidden pt-36 pb-14 text-center md:pt-44 md:pb-20">
+      <PixelField />
+      <div class={wrap}>
+        <h1
+          class:list={[
+            heading,
+            "mx-auto max-w-[16em] text-[clamp(2.25rem,5vw,3.75rem)] leading-[1.04] tracking-[-0.03em]",
+          ]}
+        >
+          Staaash vs Google Drive, Nextcloud and OpenCloud
+        </h1>
+        <p class="mx-auto mt-5 max-w-[34em] text-lg text-balance text-muted-foreground">
+          You already have a server at home. Put your files on it, and no
+          company can scan them, raise the price or close your account.
+        </p>
+      </div>
+    </header>
+
+    <div class={wrap}>
+      <table class="compare">
+        <thead>
+          <tr>
+            <td></td>
+            {apps.map((app, index) => (
+              <th scope="col">
+                <span class="flex items-center gap-2.5">
+                  {index === 0 && <DriveGlyph className="w-6" />}
+                  {app}
+                </span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([question, ...answers]) => (
+            <tr>
+              <th scope="row">{question}</th>
+              {answers.map((answer, index) => (
+                <td data-app={apps[index]}>{answer}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="mt-5 text-sm text-muted-foreground">
+        Checked in January 2027. Something wrong or out of date?{" "}
+        <a href={links.issues} class={link}>
+          Tell us
+        </a>
+      </p>
+
+      <div class="mt-20 md:mt-28">
+        <section class={block}>
+          <h2 class={h2}>Instead of Google Drive</h2>
+          <div class={text}>
+            <p>
+              Google's terms let it{" "}
+              <a href={googleTerms} class={link}>
+                analyze your files
+              </a>{" "}
+              with automated systems and{" "}
+              <a href={googleDriveTerms} class={link}>
+                remove the ones
+              </a>{" "}
+              it believes break its rules. It can also{" "}
+              <a href={googleAbuse} class={link}>
+                end your access
+              </a>{" "}
+              to the whole account.
+            </p>
+            <p>
+              On your own server, none of that applies. Staaash has no tracking
+              and no online account. By itself it only contacts GitHub, to look
+              for new versions, and you can turn that off. At home it keeps
+              working when your internet is down.
+            </p>
+          </div>
+        </section>
+
+        <section class={block}>
+          <h2 class={h2}>Instead of Nextcloud</h2>
+          <div class={text}>
+            <p>
+              Nextcloud also does calendars, contacts, chat and hundreds of
+              other apps. If you only open it for your files, that's a lot to
+              keep running. Staaash only does files. A new one uses about 150 MB
+              of memory when it's idle, and Nextcloud used about 300 MB in the
+              same test.
+            </p>
+            <p>
+              For files, Nextcloud still needs more apps. Editing Word files,
+              searching inside files, single sign-on, camera RAW photos and 3D
+              prints each take an extra one. In Staaash they're all built in.
+            </p>
+          </div>
+        </section>
+
+        <section class={block}>
+          <h2 class={h2}>Instead of OpenCloud</h2>
+          <div class={text}>
+            <p>
+              OpenCloud is the closest to Staaash, and it also keeps normal
+              files in normal folders. But it's made for companies, schools and
+              the public sector. Staaash is made for you, your family and a few
+              friends.
+            </p>
+            <p>
+              To back up OpenCloud, its guide tells you to{" "}
+              <a href={openCloudBackup} class={link}>
+                stop it first
+              </a>
+              . Staaash{" "}
+              <a href={links.backup} class={link}>
+                can copy your whole drive
+              </a>{" "}
+              to a second disk every night, while you keep using it.
+            </p>
+          </div>
+        </section>
+
+        <section class={block}>
+          <h2 class={h2}>When they fit better</h2>
+          <div class={text}>
+            <ul class="grid gap-4">
+              <li>
+                <b>You need a phone app today.</b> All three have one. For
+                Staaash it's{" "}
+                <a href={links.roadmap} class={link}>
+                  next on the roadmap
+                </a>
+                . Until then you can{" "}
+                <a href="/docs/using-the-drive/#on-your-phone" class={link}>
+                  add it to your home screen
+                </a>
+                , and it opens full screen like an app.
+              </li>
+              <li>
+                <b>You work in a team.</b> They have shared folders, and two
+                people can edit one document together. Shared folders are next
+                for Staaash too.
+              </li>
+              <li>
+                <b>You need encrypted files.</b> Nextcloud and OpenCloud have
+                encrypted folders. Staaash doesn't encrypt your files, so
+                encrypt the disk if someone could walk off with your server.
+              </li>
+            </ul>
+            <p>
+              For photos or syncing without a server,{" "}
+              <a href="/docs/right-for-you/" class={link}>
+                other apps fit better too
+              </a>
+              .
+            </p>
+          </div>
+        </section>
+
+        <section class={block}>
+          <h2 class={h2}>Move out of Google Drive</h2>
+          <div class={text}>
+            <ol class="grid list-decimal gap-3 pl-5">
+              <li>
+                Open{" "}
+                <a href="https://takeout.google.com/" class={link}>
+                  Google Takeout
+                </a>
+                , leave only Drive ticked, and create the export. Google emails
+                you a link when it's ready.
+              </li>
+              <li>
+                Download it and unzip it. A big drive comes in several zip
+                files.
+              </li>
+              <li>
+                Drag the folders onto Staaash. If there are a lot of files, let
+                the{" "}
+                <a href={links.desktopApp} class={link}>
+                  desktop app
+                </a>{" "}
+                send them with <b>Upload only</b> instead.
+              </li>
+            </ol>
+            <p>
+              Docs, Sheets and Slides come out as Word, Excel and PowerPoint
+              files, which you can keep editing in Staaash. Files that other
+              people shared with you aren't in the export, and your share links
+              don't move over.
+            </p>
+            <p>
+              Don't delete anything from Google Drive until you've opened a few
+              files in Staaash and made a{" "}
+              <a href={links.backup} class={link}>
+                backup
+              </a>
+              .
+            </p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class:list={[wrap, "mt-8 mb-28 md:mb-36"]}>
+      <div class="panel">
+        <div class="flex flex-col items-start gap-5 p-6 sm:flex-row sm:items-center sm:justify-between md:p-9">
+          <div>
+            <h2 class="font-heading text-2xl font-bold tracking-[-0.02em] text-foreground">
+              Try it before you install it
+            </h2>
+            <p class="mt-1 text-[0.9375rem] text-muted-foreground">
+              The demo runs in your browser. Nothing you upload leaves your
+              computer.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <a
+              href={links.demo}
+              class={buttonVariants({ variant: "inverse", size: "lg" })}
+              data-umami-event="try-demo"
+            >
+              Open the demo
+            </a>
+            <a
+              href={links.install}
+              class={buttonVariants({ variant: "outline", size: "lg" })}
+              data-umami-event="get-started"
+            >
+              Install Staaash
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</SiteLayout>
+
+<style>
+  .compare {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+    line-height: 1.4;
+  }
+  .compare :is(th, td) {
+    padding: 1.125rem 1.25rem;
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .compare tbody :is(th, td) {
+    border-top: 1px solid var(--border);
+  }
+  .compare :is(thead th, tbody th) {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .compare thead th {
+    font-family: var(--font-heading);
+    font-size: 1.1875rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .compare tbody th {
+    padding-left: 0;
+  }
+  /* The Staaash column stands on its own panel. */
+  .compare :is(thead th, tbody td):nth-child(2) {
+    background: color-mix(in oklab, var(--primary) 9%, transparent);
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .compare thead th:nth-child(2) {
+    border-radius: 1rem 1rem 0 0;
+  }
+  .compare tbody tr:last-child td:nth-child(2) {
+    border-radius: 0 0 1rem 1rem;
+  }
+  section b {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  /* On a phone each question becomes a block, with one line per app. */
+  @media (width < 48rem) {
+    .compare thead {
+      display: none;
+    }
+    .compare :is(tbody, tr, th, td) {
+      display: block;
+    }
+    .compare tbody tr + tr {
+      margin-top: 2rem;
+    }
+    .compare tbody th {
+      padding: 0 0 0.5rem;
+      border: 0;
+      font-size: 1.0625rem;
+    }
+    .compare tbody td {
+      display: grid;
+      grid-template-columns: 7.5rem 1fr;
+      gap: 1rem;
+      padding: 0.625rem 0.75rem;
+    }
+    .compare tbody td::before {
+      content: attr(data-app);
+    }
+    .compare tbody tr:nth-child(n) td:nth-child(2) {
+      border-color: transparent;
+      border-radius: 0.625rem;
+    }
+    .compare tbody td:nth-child(3) {
+      border-color: transparent;
+    }
+  }
+</style>

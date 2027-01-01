@@ -12,7 +12,7 @@
 
 <a href="https://demo.staaash.org/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/itsmeares/staaash/main/design/Banner/Staaash%20README-Dark.webp"><img src="https://raw.githubusercontent.com/itsmeares/staaash/main/design/Banner/Staaash%20README-Light.webp" alt="Staaash on a desktop and a phone: the Home renovation folder and its share link" width="100%"></picture></a>
 
-<p>Free and open source. No cloud account, no monthly bill.</p>
+<p>A free, open-source alternative to Google Drive for your own server. No cloud account, no monthly bill.</p>
 
 <p>
 <a href="https://github.com/itsmeares/staaash/releases"><img src="https://img.shields.io/github/v/release/itsmeares/staaash?style=flat-square&label=release&labelColor=1d1a17&color=8d5d24" alt="Latest release"></a>
@@ -127,11 +127,11 @@ Want to help build it? Start with [CONTRIBUTING.md](https://github.com/itsmeares
 
 ## How AI is used
 
-I use AI when writing most of the code and tests. However, I decide what gets built and how it works, review the changes, and take responsibility for what ships.
+I use AI when writing the code and tests. However, I decide what gets built and how it works, review the changes, and take responsibility for what ships.
 
-[AI being used does not mean "vibe-coded"](https://simonwillison.net/2025/Mar/19/vibe-coding/). Every PR and release is done with care and also tested on my **real** files. Keeping your files safe is the #1 priority of Staaash.
+Every PR and release is done with care and also tested on my **real** files. Keeping your files safe is the #1 priority of Staaash.
 
-I am not a senior developer though, so I can miss things. If you find a problem, [open an issue](https://github.com/itsmeares/staaash/issues/new/choose) or [report privately](https://github.com/itsmeares/staaash/blob/main/.github/SECURITY.md) if it's about security.
+If you find a problem, [open an issue](https://github.com/itsmeares/staaash/issues/new/choose) or [report privately](https://github.com/itsmeares/staaash/blob/main/.github/SECURITY.md) if it's about security.
 
 ## License
 

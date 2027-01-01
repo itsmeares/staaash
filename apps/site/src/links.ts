@@ -8,6 +8,7 @@ export const links = {
   desktopApp: "/docs/desktop-app/",
   backup: "/docs/backup-and-restore/",
   roadmap: "/roadmap/",
+  compare: "/compare/",
   troubleshooting: "/docs/troubleshooting/",
   repo,
   releases: "/releases/",
