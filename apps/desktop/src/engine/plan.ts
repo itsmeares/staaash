@@ -84,6 +84,8 @@ export type PlanInput = {
   allowEmptied?: boolean;
   /** The folder of files opened from the web drive: nothing here deletes on the server. */
   opened?: boolean;
+  /** The server keeps the bytes a replace takes over; before 2.2 it deletes them. */
+  keepsVersions: boolean;
 };
 
 export type Plan = {
@@ -132,6 +134,7 @@ export const dirtyFolders = (
 type View = {
   mode: SyncMode;
   opened: boolean;
+  keepsVersions: boolean;
   local: Map<string, LocalFile>;
   remote: Map<string, ScopedItem>;
   base: Map<string, BaseEntry>;
@@ -184,6 +187,7 @@ const view = (input: PlanInput): View => {
   return {
     mode: input.mode,
     opened: input.opened ?? false,
+    keepsVersions: input.keepsVersions,
     local: new Map(input.local.map((entry) => [pathKey(entry.rel), entry])),
     remote: new Map(input.remote.map((each) => [pathKey(each.rel), each])),
     base,
@@ -495,17 +499,21 @@ const fileOnBothSides = (
   const remoteChanged = !sameItem || !sameOnServer(previous, there.item);
   if (!localChanged && !remoteChanged) return null;
   if (localChanged && remoteChanged) {
-    return v.mode === "upload"
-      ? { kind: "keep-mine", rel, local: here, remote: there.item }
-      : {
-          kind: "conflict-copy",
-          rel,
-          local: here,
-          localOnly: v.mode === "download",
-          ...(theirs === null
-            ? { unverified: { remote: there.item, checksum: mine } }
-            : {}),
-        };
+    if (v.mode !== "upload") {
+      return {
+        kind: "conflict-copy",
+        rel,
+        local: here,
+        localOnly: v.mode === "download",
+        ...(theirs === null
+          ? { unverified: { remote: there.item, checksum: mine } }
+          : {}),
+      };
+    }
+    // A replace would lose the server's edit, so it goes to the trash instead.
+    if (!v.keepsVersions) {
+      return { kind: "keep-mine", rel, local: here, remote: there.item };
+    }
   }
   if (localChanged) {
     return v.mode === "download"

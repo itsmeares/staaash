@@ -98,6 +98,7 @@ const rig = async (names = ["a.txt", "b.txt"]) => {
     deviceName: "Fake PC",
     ignore: () => false,
     windowsNamesOnly: true,
+    keepsVersions: true,
     minFreeBytes: 0,
     filesAtOnce: 4,
     uploads: new Throttle(null),

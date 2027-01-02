@@ -17,6 +17,7 @@ import type {
 } from "../shared/types";
 import { clampFilesAtOnce } from "../shared/files-at-once";
 import { OPEN_FILES_PAIR } from "../shared/types";
+import { newer } from "../shared/version";
 import type { Api } from "./api";
 import {
   ApiError,
@@ -907,7 +908,7 @@ export class SyncEngine {
         );
       }
       // Asked every pass: a restarted server may store files on another disk.
-      const { windowsNamesOnly = true } = await fetchVersion(
+      const { version, windowsNamesOnly = true } = await fetchVersion(
         config.serverUrl,
         this.halt.signal,
       );
@@ -955,6 +956,7 @@ export class SyncEngine {
             deviceName: config.deviceName,
             ignore: createIgnore(config.ignore),
             windowsNamesOnly,
+            keepsVersions: !newer("2.2.0", version),
             minFreeBytes: config.minFreeBytes,
             filesAtOnce: clampFilesAtOnce(config.filesAtOnce),
             uploads: this.uploads,

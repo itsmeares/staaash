@@ -82,12 +82,27 @@ const splitExtension = (name: string) => {
   return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
 };
 
+/**
+ * `name` with `suffix` before its extension. The name is trimmed, not the
+ * suffix, so the result still fits on disk. An extension too long for that
+ * takes the suffix after it instead.
+ */
+const addSuffix = (name: string, suffix: string, keepExtension = true) => {
+  const [stem, extension] = keepExtension ? splitExtension(name) : [name, ""];
+  const room =
+    maxFilesystemComponentBytes - Buffer.byteLength(suffix + extension);
+  // Any one character fits in four bytes, so the stem never ends up empty.
+  return room >= Math.min(4, Buffer.byteLength(stem))
+    ? `${takeUtf8Bytes(stem, room)}${suffix}${extension}`
+    : `${takeUtf8Bytes(name, maxFilesystemComponentBytes - Buffer.byteLength(suffix))}${suffix}`;
+};
+
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /**
  * `report (conflict, Laptop, 2026-10-22 10-15).docx`, with " 2", " 3" and so
  * on after the time when that name is taken. Sync clients keep their side of
- * a conflict under this name.
+ * a conflict under this name. A long `report` is cut short to fit.
  */
 export const buildConflictCopyName = (
   name: string,
@@ -95,16 +110,18 @@ export const buildConflictCopyName = (
   now: Date,
   attempt = 1,
 ) => {
-  const [stem, extension] = splitExtension(name);
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}`;
+  // Shortened too, or a long one leaves no room for the file's own name.
   const device =
-    deviceName.replace(/[<>:"/\\|?*()]/g, "").trim() || "this device";
-  const suffix = attempt === 1 ? "" : ` ${attempt}`;
-  return `${stem} (conflict, ${device}, ${stamp}${suffix})${extension}`;
+    takeUtf8Bytes(deviceName.replace(/[<>:"/\\|?*()]/g, "").trim(), 80) ||
+    "this device";
+  const number = attempt === 1 ? "" : ` ${attempt}`;
+  // One Unicode form, so the server cuts the name at the same letter.
+  return addSuffix(
+    name.normalize("NFC"),
+    ` (conflict, ${device}, ${stamp}${number})`.normalize("NFC"),
+  );
 };
-
-const escapeRegExp = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Whether `copyName` is a name `buildConflictCopyName` gives `originalName`.
@@ -112,10 +129,13 @@ const escapeRegExp = (text: string) =>
  */
 export const isConflictCopyName = (copyName: string, originalName: string) => {
   const key = (name: string) => name.normalize("NFC").toLowerCase();
-  const [stem, extension] = splitExtension(key(originalName));
-  return new RegExp(
-    `^${escapeRegExp(stem)} \\(conflict, [^()]*\\)${escapeRegExp(extension)}$`,
-  ).test(key(copyName));
+  const original = originalName.normalize("NFC");
+  // Compared as whole names: lowercase depends on the letters around, as in
+  // Greek, where a capital sigma has two forms.
+  const tags = copyName.normalize("NFC").matchAll(/ \(conflict, [^()]*\)/gi);
+  return [...tags].some(
+    ([tag]) => key(addSuffix(original, tag)) === key(copyName),
+  );
 };
 
 /**
@@ -137,23 +157,8 @@ export const buildSafeRenamedFileName = (
     return originalName;
   }
 
-  const [baseName, extension] = keepExtension
-    ? splitExtension(originalName)
-    : [originalName, ""];
-
   for (let attempt = 1; attempt < 10_000; attempt += 1) {
-    const number = ` (${attempt})`;
-    // Trim the base, not the suffix, so the renamed name still fits on disk.
-    // An extension too long for that takes the number after it instead.
-    const [base, suffix] =
-      Buffer.byteLength(number + extension) < maxFilesystemComponentBytes
-        ? [baseName, number + extension]
-        : [originalName, number];
-    const candidate = `${takeUtf8Bytes(
-      base,
-      maxFilesystemComponentBytes - Buffer.byteLength(suffix),
-    )}${suffix}`;
-
+    const candidate = addSuffix(originalName, ` (${attempt})`, keepExtension);
     if (!isTaken(candidate)) {
       return candidate;
     }

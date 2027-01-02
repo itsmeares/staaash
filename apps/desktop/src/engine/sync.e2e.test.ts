@@ -94,6 +94,13 @@ const signInDevice = async () => {
   return exchanged.token;
 };
 
+/** Names that are easy to lose track of once a conflict copy is made. */
+const CONFLICT_NAMES = [
+  "report.txt",
+  `${"研".repeat(80)}.txt`,
+  "ΛΟΓΑΡΙΑΣΜΟΣ.txt",
+];
+
 /** Another client: the web app, signed in with the browser cookie. */
 const server = {
   createFolder: async (name: string, parentId: string | null = null) =>
@@ -207,7 +214,10 @@ const rig = async (
           await result.beforeTrash(file);
           await rename(
             file,
-            path.join(trash, `${randomUUID()}-${path.basename(file)}`),
+            path.join(
+              trash,
+              `${randomUUID()}-${path.basename(file).slice(-70)}`,
+            ),
           );
         },
         watch: async () => () => {},
@@ -774,33 +784,60 @@ describe.skipIf(!origin)("sync against a real server", () => {
     ).toBe(true);
   });
 
-  it("keeps both versions after a conflict, and keep-mine settles it", async () => {
-    const r = await rig();
-    await writeOld(r.at("report.txt"), "base");
-    await r.sync();
-    const original = (await r.remote()).get("report.txt");
-    await server.upload(r.folderId, "report.txt", "theirs");
-    await writeOld(r.at("report.txt"), "mine");
-    await r.sync();
-    const names = await readdir(r.local);
-    const copy = names.find((name) =>
-      name.startsWith("report (conflict, Test PC,"),
-    );
-    expect(copy).toBeDefined();
-    expect(await readFile(r.at("report.txt"), "utf8")).toBe("theirs");
-    expect(await readFile(r.at(copy ?? ""), "utf8")).toBe("mine");
-    expect(r.notes).toContain("Sync conflict");
+  it.each(CONFLICT_NAMES)(
+    "keeps both versions after a conflict, and keep-mine settles it: %s",
+    async (name) => {
+      const r = await rig();
+      await writeOld(r.at(name), "base");
+      await r.sync();
+      const original = (await r.remote()).get(name);
+      await server.upload(r.folderId, name, "theirs");
+      await writeOld(r.at(name), "mine");
+      await r.sync();
+      const copy = (await readdir(r.local)).find((each) =>
+        each.includes(" (conflict, Test PC,"),
+      );
+      expect(copy).toBeDefined();
+      expect((await r.remote()).has(copy ?? "")).toBe(true);
+      expect(await readFile(r.at(name), "utf8")).toBe("theirs");
+      expect(await readFile(r.at(copy ?? ""), "utf8")).toBe("mine");
+      expect(r.notes).toContain("Sync conflict");
 
-    const [conflict] = r.engine.status().conflicts;
-    expect(conflict?.copyRel).toBe(copy);
-    await r.engine.resolveConflict(conflict?.id ?? 0, "keep-mine");
+      const [conflict] = r.engine.status().conflicts;
+      expect(conflict?.copyRel).toBe(copy);
+      await r.engine.resolveConflict(conflict?.id ?? 0, "keep-mine");
+      await r.sync();
+      expect(await readFile(r.at(name), "utf8")).toBe("mine");
+      expect(existsSync(r.at(copy ?? ""))).toBe(false);
+      const after = (await r.remote()).get(name);
+      expect(after?.id).toBe(original?.id);
+      expect(after?.contentChecksum).toBe(sha("mine"));
+      expect(r.engine.status().conflicts).toEqual([]);
+    },
+  );
+
+  it("keeps every version when two long names shorten to the same one", async () => {
+    const r = await rig();
+    const names = ["1", "2"].map((end) => `${"a".repeat(240)}${end}.txt`);
+    for (const name of names) await writeOld(r.at(name), "base");
     await r.sync();
-    expect(await readFile(r.at("report.txt"), "utf8")).toBe("mine");
-    expect(existsSync(r.at(copy ?? ""))).toBe(false);
-    const after = (await r.remote()).get("report.txt");
-    expect(after?.id).toBe(original?.id);
-    expect(after?.contentChecksum).toBe(sha("mine"));
-    expect(r.engine.status().conflicts).toEqual([]);
+    // Both sides change before the next pass, however slow the server is.
+    await r.configure({ paused: true });
+    for (const name of names) {
+      await server.upload(r.folderId, name, `theirs ${name}`);
+      await writeOld(r.at(name), `mine ${name}`);
+    }
+    await r.configure({ paused: false });
+    await r.sync();
+    await r.sync();
+    const local = await readdir(r.local);
+    const texts = await Promise.all(
+      local.map((name) => readFile(r.at(name), "utf8")),
+    );
+    expect(texts.sort()).toEqual(
+      names.flatMap((name) => [`mine ${name}`, `theirs ${name}`]).sort(),
+    );
+    expect([...(await r.remote()).keys()].sort()).toEqual(local.sort());
   });
 
   it("download-only keeps a local edit aside and restores the server version", async () => {
@@ -818,25 +855,28 @@ describe.skipIf(!origin)("sync against a real server", () => {
     expect((await r.remote()).size).toBe(1);
   });
 
-  it("upload-only wins a conflict and keeps the server's version as an older version", async () => {
-    const r = await rig("upload");
-    await writeOld(r.at("a.txt"), "base");
-    await r.sync();
-    const original = (await r.remote()).get("a.txt");
-    await server.upload(r.folderId, "a.txt", "server edit");
-    await writeOld(r.at("a.txt"), "computer wins");
-    await r.sync();
-    const after = (await r.remote()).get("a.txt");
-    expect(after?.id).toBe(original?.id);
-    expect(await server.read(after?.id ?? "")).toBe("computer wins");
-    expect((await r.remote()).size).toBe(1);
-    const versions = (await (
-      await web(`/api/files/files/${after?.id}/versions`)
-    ).json()) as { versions: { sizeBytes: number }[] };
-    expect(versions.versions.map((version) => version.sizeBytes)).toContain(
-      "server edit".length,
-    );
-  });
+  it.each(CONFLICT_NAMES)(
+    "upload-only wins a conflict and keeps the server's version as an older version: %s",
+    async (name) => {
+      const r = await rig("upload");
+      await writeOld(r.at(name), "base");
+      await r.sync();
+      const original = (await r.remote()).get(name);
+      await server.upload(r.folderId, name, "server edit");
+      await writeOld(r.at(name), "computer wins");
+      await r.sync();
+      const after = (await r.remote()).get(name);
+      expect(after?.id).toBe(original?.id);
+      expect(await server.read(after?.id ?? "")).toBe("computer wins");
+      expect((await r.remote()).size).toBe(1);
+      const versions = (await (
+        await web(`/api/files/files/${after?.id}/versions`)
+      ).json()) as { versions: { sizeBytes: number }[] };
+      expect(versions.versions.map((version) => version.sizeBytes)).toContain(
+        "server edit".length,
+      );
+    },
+  );
 
   it("sends a big file in chunks and brings it back intact", async () => {
     const r = await rig();
@@ -1439,7 +1479,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       ).toBe(createHash("sha256").update(big).digest("hex"));
     });
 
-    it("finishes an interrupted upload-only edit as keep-mine after the server changed", async () => {
+    it("finishes an interrupted upload-only edit after the server changed", async () => {
       const r = await rig("upload", undefined, { uploadLimitKBps: 8 * 1024 });
       await writeOld(r.at("report.txt"), "base");
       await r.sync();
