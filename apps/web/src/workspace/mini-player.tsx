@@ -12,7 +12,7 @@ import {
   useMedia,
   useMediaKeys,
 } from "@/components/file-list/media-controls";
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import {
   type Song,
   songAudio,

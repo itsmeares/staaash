@@ -34,7 +34,7 @@ import { isTyping } from "@/lib/is-typing";
 import { cn } from "@staaash/ui/utils";
 
 import { ItemPreview, type FileListItem } from "./file-list";
-import { MiddleName } from "./middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 
 const DETAILS_KEY = "staaash:details-open";
 

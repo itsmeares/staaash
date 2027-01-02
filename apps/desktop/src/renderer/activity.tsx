@@ -49,6 +49,7 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "@staaash/ui/components/menu";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import {
   Popover,
   PopoverPopup,
@@ -141,9 +142,10 @@ function IssueRow({
         />
         <div className="min-w-0">
           {issue.rel ? (
-            <p className="m-0 truncate text-body font-medium">
-              {fileName(issue.rel)}
-            </p>
+            <MiddleName
+              className="text-body font-medium"
+              name={fileName(issue.rel)}
+            />
           ) : null}
           <p className="m-0 text-meta text-muted-foreground">{issue.message}</p>
         </div>
@@ -236,9 +238,7 @@ function FileLabel({
         visual={fileVisual(rel)}
       />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-body font-medium">
-          {fileName(rel)}
-        </span>
+        <MiddleName className="text-body font-medium" name={fileName(rel)} />
         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-label text-muted-foreground">
           {mark}
           <span className="truncate">{place}</span>
@@ -881,9 +881,10 @@ function NotSyncingList({
               >
                 <Tile rel={issue.rel} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-meta font-medium">
-                    {fileName(issue.rel)}
-                  </span>
+                  <MiddleName
+                    className="text-meta font-medium"
+                    name={fileName(issue.rel)}
+                  />
                   {/* The reason leads so every row's reason lines up. */}
                   <span className="flex min-w-0 gap-1.5 text-label text-muted-foreground">
                     <span
@@ -912,9 +913,10 @@ function NotSyncingList({
               <li className={ROW} key={item.key}>
                 <Tile folder={item.folder} rel={item.rel} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-meta font-medium">
-                    {fileName(item.rel)}
-                  </span>
+                  <MiddleName
+                    className="text-meta font-medium"
+                    name={fileName(item.rel)}
+                  />
                   <span className="block truncate text-label text-muted-foreground">
                     {item.place}
                   </span>
@@ -1083,9 +1085,10 @@ function ConflictRow({ conflict }: { conflict: Conflict }) {
           className="mt-0.5 size-4 shrink-0 text-warning-foreground"
         />
         <div className="min-w-0">
-          <p className="m-0 truncate text-body font-medium">
-            {fileName(conflict.rel)}
-          </p>
+          <MiddleName
+            className="text-body font-medium"
+            name={fileName(conflict.rel)}
+          />
           <p className="m-0 text-meta text-muted-foreground">
             Changed here and on the server. Both versions were kept.
           </p>

@@ -6,7 +6,7 @@ import {
   type DashboardContextMenuGroup,
 } from "@/src/dashboard-context-menu";
 import { ItemIcon, thumbnailUrlFor } from "@/components/file-list/file-list";
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { TypeFilter } from "@/components/file-list/type-filter";
 import { ViewToggle } from "@/components/view-toggle";
 

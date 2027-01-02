@@ -9,9 +9,9 @@ import {
   getRenameSelectionEnd,
   moveSelection,
   pruneSelection,
-  middleCut,
   type SelectionState,
 } from "@/components/file-list/list-model";
+import { middleCut } from "@staaash/ui/components/middle-name";
 
 const ids = ["a", "b", "c", "d", "e", "f"];
 const plain = { toggle: false, range: false };

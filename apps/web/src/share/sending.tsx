@@ -2,7 +2,7 @@ import { Check, CircleAlert, X } from "lucide-react";
 
 import { ConfirmHost } from "@/components/confirm-dialog";
 import { ItemIcon } from "@/components/file-list/file-list";
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import type { ViewMode } from "@/components/view-toggle";
 import { formatBytes } from "@/lib/format-bytes";
 import { TransferCard } from "@/src/workspace/transfer-card";
