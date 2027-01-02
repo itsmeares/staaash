@@ -821,10 +821,13 @@ describe.skipIf(!origin)("sync against a real server", () => {
     const names = ["1", "2"].map((end) => `${"a".repeat(240)}${end}.txt`);
     for (const name of names) await writeOld(r.at(name), "base");
     await r.sync();
+    // Both sides change before the next pass, however slow the server is.
+    await r.configure({ paused: true });
     for (const name of names) {
       await server.upload(r.folderId, name, `theirs ${name}`);
       await writeOld(r.at(name), `mine ${name}`);
     }
+    await r.configure({ paused: false });
     await r.sync();
     await r.sync();
     const local = await readdir(r.local);

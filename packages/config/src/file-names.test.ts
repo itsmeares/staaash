@@ -51,10 +51,26 @@ it("shortens only the part before the extension", () => {
   );
 });
 
-it("knows a shortened conflict copy made from another Unicode form", () => {
-  const original = `${"ガ".repeat(80)}.txt`;
-  const copy = buildConflictCopyName(original.normalize("NFD"), "Mac", now);
-  expect(isConflictCopyName(copy, original)).toBe(true);
+it.each(["ガ".repeat(80), "a".repeat(240)])(
+  "knows a shortened conflict copy in another Unicode form: %s",
+  (stem) => {
+    const original = `${stem}.txt`;
+    const copy = buildConflictCopyName(
+      original.normalize("NFD"),
+      "Café".normalize("NFD"),
+      now,
+    );
+    for (const form of ["NFC", "NFD"]) {
+      expect(isConflictCopyName(copy.normalize(form), original)).toBe(true);
+    }
+  },
+);
+
+it("keeps the extension last whenever the whole name fits", () => {
+  const extension = "x".repeat(214);
+  const copy = buildConflictCopyName(`a.${extension}`, "Laptop", now);
+  expect(copy).toBe(`a (conflict, Laptop, 2026-12-04 10-30).${extension}`);
+  expect(isConflictCopyName(copy, `a.${extension}`)).toBe(true);
 });
 
 it("knows a conflict copy of a Greek name in capitals", () => {

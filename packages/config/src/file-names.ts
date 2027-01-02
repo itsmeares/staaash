@@ -92,7 +92,7 @@ const addSuffix = (name: string, suffix: string, keepExtension = true) => {
   const room =
     maxFilesystemComponentBytes - Buffer.byteLength(suffix + extension);
   // Any one character fits in four bytes, so the stem never ends up empty.
-  return room >= 4
+  return room >= Math.min(4, Buffer.byteLength(stem))
     ? `${takeUtf8Bytes(stem, room)}${suffix}${extension}`
     : `${takeUtf8Bytes(name, maxFilesystemComponentBytes - Buffer.byteLength(suffix))}${suffix}`;
 };
@@ -119,7 +119,7 @@ export const buildConflictCopyName = (
   // One Unicode form, so the server cuts the name at the same letter.
   return addSuffix(
     name.normalize("NFC"),
-    ` (conflict, ${device}, ${stamp}${number})`,
+    ` (conflict, ${device}, ${stamp}${number})`.normalize("NFC"),
   );
 };
 
@@ -132,7 +132,8 @@ export const isConflictCopyName = (copyName: string, originalName: string) => {
   const original = originalName.normalize("NFC");
   // Compared as whole names: lowercase depends on the letters around, as in
   // Greek, where a capital sigma has two forms.
-  return [...copyName.matchAll(/ \(conflict, [^()]*\)/gi)].some(
+  const tags = copyName.normalize("NFC").matchAll(/ \(conflict, [^()]*\)/gi);
+  return [...tags].some(
     ([tag]) => key(addSuffix(original, tag)) === key(copyName),
   );
 };
