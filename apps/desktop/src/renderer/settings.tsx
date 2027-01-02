@@ -17,6 +17,7 @@ import {
   FieldLabel,
 } from "@staaash/ui/components/field";
 import { Input } from "@staaash/ui/components/input";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import {
   Select,
   SelectContent,
@@ -274,9 +275,10 @@ export function FoldersPage({ state }: { state: AppState }) {
                   className="size-5 shrink-0 fill-primary text-primary"
                 />
                 <span className="min-w-48 flex-1">
-                  <span className="block truncate text-body font-medium">
-                    {pair.remoteLabel}
-                  </span>
+                  <MiddleName
+                    className="text-body font-medium"
+                    name={pair.remoteLabel}
+                  />
                   <span
                     className="block truncate text-label text-muted-foreground"
                     title={pair.localPath}

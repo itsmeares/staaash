@@ -29,7 +29,7 @@ import { useBlocker } from "@tanstack/react-router";
 
 import { confirmAction } from "@/components/confirm-dialog";
 import type { ViewerFile } from "@/components/file-list/media-viewer";
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { appPath } from "@/lib/app-path";
 import { randomClientId } from "@/lib/client-id";
 import { privateFileUrl } from "@/lib/private-viewer";

@@ -138,32 +138,6 @@ export const boxesIntersect = (a: Box, b: Box) =>
     a.top > b.bottom
   );
 
-/**
- * Cuts a name in the middle so its end stays visible: the extension and up to
- * six characters before it. `fits` says whether a candidate fits the space.
- */
-export function middleCut(name: string, fits: (text: string) => boolean) {
-  if (fits(name)) return name;
-  const parts = [
-    ...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(name),
-  ].map((part) => part.segment);
-  const dot = name.lastIndexOf(".");
-  const extension = dot > 0 && name.length - dot <= 8 ? name.length - dot : 0;
-  let tailLength = Math.min(extension + 6, Math.floor(parts.length / 2));
-  while (tailLength > 0 && !fits(`…${parts.slice(-tailLength).join("")}`)) {
-    tailLength--;
-  }
-  const tail = tailLength ? parts.slice(-tailLength).join("") : "";
-  let low = 0;
-  let high = parts.length - tailLength;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (fits(`${parts.slice(0, middle).join("")}…${tail}`)) low = middle;
-    else high = middle - 1;
-  }
-  return `${parts.slice(0, low).join("")}…${tail}`;
-}
-
 /** Rename selects the name up to the extension, so typing replaces it. */
 export const getRenameSelectionEnd = (
   name: string,

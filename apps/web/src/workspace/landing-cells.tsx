@@ -3,7 +3,7 @@ import { CircleAlert } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 
 import { ItemIcon } from "@/components/file-list/file-list";
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import {
   countFiles,
   summarize,

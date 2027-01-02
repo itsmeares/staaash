@@ -10,7 +10,7 @@ import {
   DrawerTitle,
 } from "@staaash/ui/components/drawer";
 import { cn } from "@staaash/ui/utils";
-import { MiddleName } from "./middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { getVisibleDashboardMenuGroups } from "@/src/dashboard-context-menu-model";
 import type {
   DashboardContextMenuAction,

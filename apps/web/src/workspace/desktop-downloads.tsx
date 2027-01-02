@@ -8,7 +8,7 @@ import type {
 import { Button } from "@staaash/ui/components/button";
 import { toast } from "@staaash/ui/components/toast";
 import { ItemIcon } from "@/components/file-list/file-list";
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { formatBytes } from "@/lib/format-bytes";
 
 import { percentOf, Row, RowIcon } from "./transfer-rows";

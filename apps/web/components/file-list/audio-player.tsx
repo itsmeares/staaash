@@ -21,7 +21,7 @@ import {
 import cdSmall from "./cd-small.webp";
 import cd from "./cd.webp";
 import { flyFromMini } from "./leaving";
-import { MiddleName } from "./middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { openSong, type Song, songAudio, songTitle } from "./now-playing";
 import { ViewerNotice } from "./viewer-status";
 

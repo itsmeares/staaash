@@ -10,7 +10,7 @@ import {
   thumbnailUrlFor,
   type FileListItem,
 } from "@/components/file-list/file-list";
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { useItemSelection } from "@/components/file-list/use-list-selection";
 import { formatRelativeTime, formatTimeUntil } from "@/lib/time";
 import { cn } from "@staaash/ui/utils";

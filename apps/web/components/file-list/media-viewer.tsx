@@ -38,7 +38,7 @@ import { FileChangedNotice } from "./file-changed-notice";
 import { fadeOutOnceGone } from "./leaving";
 import { PlayableVideo } from "./playable-video";
 import { ViewerFilmstrip } from "./viewer-filmstrip";
-import { MiddleName } from "./middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { minimizeSong } from "./now-playing";
 import { useViewerGestures } from "./use-viewer-gestures";
 import {

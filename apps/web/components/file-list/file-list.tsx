@@ -24,7 +24,7 @@ import { folderColorStyle } from "@/lib/folder-color";
 import { getItemVisual } from "@staaash/ui/item-visuals";
 import { WorkspaceActionSheet } from "./action-sheet";
 import { matchedWords, startNearMatch } from "@/lib/matched-words";
-import { MiddleName } from "./middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { Button } from "@staaash/ui/components/button";
 import { Menu, MenuPopup } from "@staaash/ui/components/menu";
 import { canHaveThumbnail } from "@staaash/config/media-types";

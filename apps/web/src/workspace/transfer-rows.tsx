@@ -2,7 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, ChevronDown, CircleAlert, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { formatBytes } from "@/lib/format-bytes";
 import { countFiles, type TransferFile } from "@/lib/transfers/transfer-list";
 import { Button } from "@staaash/ui/components/button";

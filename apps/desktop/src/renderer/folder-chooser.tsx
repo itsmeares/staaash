@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
 import { FolderTreeRow } from "@staaash/ui/components/folder-tree";
 import { Input } from "@staaash/ui/components/input";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import {
   Select,
   SelectContent,
@@ -601,7 +602,7 @@ export function FolderChooser({
     <div className="flex min-w-0 items-center gap-2">
       {icon}
       <span className="min-w-0">
-        <span className="block truncate text-body font-medium">{name}</span>
+        <MiddleName className="text-body font-medium" name={name} />
         <span className="block truncate text-meta text-muted-foreground">
           {detail}
         </span>

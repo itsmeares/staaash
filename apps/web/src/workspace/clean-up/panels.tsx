@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { DetailsRows } from "@/components/file-list/details-panel";
 import { ItemIcon } from "@/components/file-list/file-list";
-import { MiddleName } from "@/components/file-list/middle-name";
+import { MiddleName } from "@staaash/ui/components/middle-name";
 import { useTime } from "@/components/time-provider";
 import { formatDateTime } from "@/lib/time";
 import { Button } from "@staaash/ui/components/button";
