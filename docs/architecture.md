@@ -452,8 +452,8 @@ them in.
 - keeping the device's copy after a conflict is one journal entry: the file
   keeps its id, its old bytes become an older version, and the conflict copy's
   row goes away. The server accepts only a copy beside the file whose name
-  `buildConflictCopyName` could give it. It cannot tell a real conflict copy
-  from another file with such a name
+  `buildConflictCopyName` could give it, which it checks by building that name
+  again. It cannot tell a real conflict copy from another file with such a name
 - nothing inside Locked reaches the log. An item moved in reads as `deleted`
   with `reason: "locked"`; two-way pairs trash their copy, and upload-only
   pairs keep it and never upload it again. An item moved out reads as a move
@@ -466,7 +466,9 @@ folder, two-way, download only, or upload only. Pairs never overlap.
   last state both agreed on. Content changes are compared by SHA-256, so a
   revision bump from a parent's rename is not a conflict
 - a file changed on both sides is never merged or overwritten: the local
-  version is renamed to `name (conflict, <device>, <time>).ext` and both sync
+  version is renamed to `name (conflict, <device>, <time>).ext`, with a long
+  `name` cut short to fit, and both sync. In an upload-only pair the local
+  version replaces the server's, which stays as an older version
 - deletes go to the trash on both sides, and an edit beats a delete;
   upload-only pairs work like a backup and never delete on the server
 - downloads land in a temporary file beside the target, are checked against

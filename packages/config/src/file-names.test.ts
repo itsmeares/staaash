@@ -24,12 +24,61 @@ it("knows the conflict copies a sync client names after a file", () => {
   ).toBe(true);
 });
 
+it.each([
+  ["plain letters", `${"a".repeat(240)}.txt`],
+  ["three-byte letters", `${"研".repeat(80)}.txt`],
+  ["no extension", "a".repeat(255)],
+  ["an extension that fills the name", `a.${"x".repeat(253)}`],
+  ["an extension that leaves no room for a letter", `東.${"x".repeat(215)}`],
+])("fits a conflict copy of a long name on disk: %s", (_case, original) => {
+  for (const device of ["Laptop", "研究室のノート".repeat(11)]) {
+    const [first, second] = [1, 2].map((attempt) =>
+      buildConflictCopyName(original, device, now, attempt),
+    );
+    expect(first).not.toBe(second);
+    for (const copy of [first!, second!]) {
+      expect(findNameProblem(copy, true)).toBeNull();
+      expect(copy).toMatch(/^[^ ]/);
+      expect(copy).not.toContain("\uFFFD");
+      expect(isConflictCopyName(copy, original)).toBe(true);
+    }
+  }
+});
+
+it("shortens only the part before the extension", () => {
+  expect(buildConflictCopyName(`${"a".repeat(240)}.txt`, "Laptop", now)).toBe(
+    `${"a".repeat(214)} (conflict, Laptop, 2026-12-04 10-30).txt`,
+  );
+});
+
+it("knows a shortened conflict copy made from another Unicode form", () => {
+  const original = `${"ガ".repeat(80)}.txt`;
+  const copy = buildConflictCopyName(original.normalize("NFD"), "Mac", now);
+  expect(isConflictCopyName(copy, original)).toBe(true);
+});
+
+it("knows a conflict copy of a Greek name in capitals", () => {
+  // A Σ lowercases to another letter at the end of a word.
+  const original = "ΛΟΓΑΡΙΑΣΜΟΣ.pdf";
+  const copy = buildConflictCopyName(original, "Laptop", now);
+  expect(isConflictCopyName(copy, original)).toBe(true);
+});
+
+it("knows a conflict copy of a conflict copy", () => {
+  const first = buildConflictCopyName("report.docx", "Laptop", now);
+  const second = buildConflictCopyName(first, "Mac", now);
+  expect(isConflictCopyName(second, first)).toBe(true);
+  expect(isConflictCopyName(second, "report.docx")).toBe(false);
+});
+
 it("refuses names that are not a conflict copy of the file", () => {
   const copy = buildConflictCopyName("report.docx", "Laptop", now);
   expect(isConflictCopyName(copy, "other.docx")).toBe(false);
   expect(isConflictCopyName(copy, "report.pdf")).toBe(false);
   expect(isConflictCopyName("budget.xlsx", "report.docx")).toBe(false);
   expect(isConflictCopyName(`${copy} (1)`, "report.docx")).toBe(false);
+  // Only a name too long to keep whole may be shortened.
+  expect(isConflictCopyName(copy, "report card.docx")).toBe(false);
   // Regex characters in a name match only themselves.
   expect(
     isConflictCopyName(

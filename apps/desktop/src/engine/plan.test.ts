@@ -96,6 +96,7 @@ const run = (input: Partial<PlanInput> & { mode?: SyncMode }) =>
     skipped: [],
     excluded: [],
     base: [],
+    keepsVersions: true,
     ...input,
   });
 
@@ -510,15 +511,25 @@ describe("one-way folders", () => {
     expect(result.actions).toEqual([]);
   });
 
-  it("upload-only wins a conflict with keep-mine", () => {
+  it("upload-only wins a conflict without losing the server's version", () => {
     const edited = { ...file("a.txt", 4, 2000, "1"), checksum: "mine" };
-    const result = run({
-      mode: "upload",
+    const conflict = {
+      mode: "upload" as const,
       local: [edited],
       remote: [remoteFile("a.txt", "r1", "theirs", 2)],
       base: [synced],
-    });
-    expect(kinds(result)).toEqual(["keep-mine:a.txt"]);
+    };
+    expect(run(conflict).actions).toEqual([
+      {
+        kind: "upload",
+        rel: "a.txt",
+        local: edited,
+        replace: { remoteId: "r1", rev: 2 },
+      },
+    ]);
+    expect(kinds(run({ ...conflict, keepsVersions: false }))).toEqual([
+      "keep-mine:a.txt",
+    ]);
   });
 });
 

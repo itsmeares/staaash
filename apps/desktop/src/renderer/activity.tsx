@@ -1077,7 +1077,7 @@ function NotSyncingBanner({
 function ConflictRow({ conflict }: { conflict: Conflict }) {
   return (
     <li className="mx-3 mb-2 grid gap-2 rounded-xl bg-warning/8 px-4 py-3">
-      <div className="flex gap-2.5">
+      <div className="flex min-w-0 gap-2.5">
         <CircleAlert
           aria-hidden
           className="mt-0.5 size-4 shrink-0 text-warning-foreground"

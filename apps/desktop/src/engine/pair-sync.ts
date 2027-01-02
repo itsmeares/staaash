@@ -48,6 +48,8 @@ export type PairContext = {
   ignore: (name: string) => boolean;
   /** The server refuses names Windows can't hold; see `serverNameReason`. */
   windowsNamesOnly: boolean;
+  /** See `PlanInput`. */
+  keepsVersions: boolean;
   minFreeBytes: number;
   filesAtOnce: number;
   uploads: Throttle;
@@ -272,7 +274,9 @@ const diskMessage = (error: NodeJS.ErrnoException) =>
       ? "Another app is using this file. Trying again soon."
       : error.code === "EACCES"
         ? "Staaash isn't allowed to read or write this."
-        : `Couldn't use this file (${error.code ?? "disk error"}).`;
+        : error.code === "ENAMETOOLONG"
+          ? "The name or path is too long."
+          : `Couldn't use this file (${error.code ?? "disk error"}).`;
 
 type Outcome = Pick<Activity, "state" | "reason">;
 
@@ -1124,6 +1128,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       base: withCurrentIds(store, pair.id, scan.entries),
       allowEmptied,
       opened: pair.opened,
+      keepsVersions: ctx.keepsVersions,
     });
     if (round === 0) {
       issues.push(...result.issues);
